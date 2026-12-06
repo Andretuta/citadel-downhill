@@ -1,0 +1,737 @@
+{
+  "coordinateSystem": "Three.js, metres, +X rider right, +Y up, -Z forward; positions XYZ",
+  "triangles": 109694,
+  "meshCount": 15,
+  "primitives": 32,
+  "bytes": 9105784,
+  "bounds": {
+    "min": [
+      -0.32760283,
+      0.0,
+      -0.87
+    ],
+    "max": [
+      0.32760283,
+      1.756675,
+      0.87
+    ],
+    "size": [
+      0.65520567,
+      1.756675,
+      1.74000001
+    ]
+  },
+  "materials": [
+    "Bike_FrameCobalt",
+    "Bike_TireGum",
+    "Bike_TireTread",
+    "Bike_MetalAlloy",
+    "Bike_DarkTrim",
+    "Rider_SuitWhite",
+    "Rider_Skin",
+    "Rider_Hair",
+    "Rider_Boots"
+  ],
+  "wheelRadius": 0.35,
+  "wheelbase": 1.04,
+  "crankRadius": 0.17,
+  "wheelAndCrankAxisLocal": [
+    1,
+    0,
+    0
+  ],
+  "spokesPerWheel": 24,
+  "pedalPlatformTopAboveSpindle": 0.0066,
+  "steeringAxisLocal": [
+    0.0,
+    0.95105654,
+    0.309017
+  ],
+  "headAngleDegrees": 72,
+  "rig": {
+    "nodes": {
+      "BikeRoot": {
+        "parent": null,
+        "local": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "FrameGroup": {
+        "parent": "BikeRoot",
+        "local": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "ForkGroup": {
+        "parent": "FrameGroup",
+        "local": [
+          0.0,
+          0.86699998,
+          -0.347
+        ],
+        "world": [
+          0.0,
+          0.86699998,
+          -0.347
+        ]
+      },
+      "FrontWheel": {
+        "parent": "ForkGroup",
+        "local": [
+          0.0,
+          -0.51699996,
+          -0.17299998
+        ],
+        "world": [
+          0.0,
+          0.34999999,
+          -0.51999998
+        ]
+      },
+      "RearWheel": {
+        "parent": "FrameGroup",
+        "local": [
+          0.0,
+          0.34999999,
+          0.51999998
+        ],
+        "world": [
+          0.0,
+          0.34999999,
+          0.51999998
+        ]
+      },
+      "CrankGroup": {
+        "parent": "FrameGroup",
+        "local": [
+          0.0,
+          0.28,
+          0.06
+        ],
+        "world": [
+          0.0,
+          0.28,
+          0.06
+        ]
+      },
+      "RiderRoot": {
+        "parent": "BikeRoot",
+        "local": [
+          0.0,
+          1.03900003,
+          0.22
+        ],
+        "world": [
+          0.0,
+          1.03900003,
+          0.22
+        ]
+      },
+      "Pelvis": {
+        "parent": "RiderRoot",
+        "local": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.0,
+          1.03900003,
+          0.22
+        ]
+      },
+      "Torso": {
+        "parent": "Pelvis",
+        "local": [
+          0.0,
+          0.15351844,
+          -0.09209809
+        ],
+        "world": [
+          0.0,
+          1.19251847,
+          0.12790191
+        ]
+      },
+      "Head": {
+        "parent": "Torso",
+        "local": [
+          0.0,
+          0.28072143,
+          -0.28213564
+        ],
+        "world": [
+          0.0,
+          1.4732399,
+          -0.15423372
+        ]
+      },
+      "PedalLeft": {
+        "parent": "CrankGroup",
+        "local": [
+          -0.133,
+          -0.16420738,
+          -0.04399924
+        ],
+        "world": [
+          -0.133,
+          0.11579262,
+          0.01600076
+        ]
+      },
+      "ThighL": {
+        "parent": "Pelvis",
+        "local": [
+          -0.091,
+          0.0,
+          0.0
+        ],
+        "world": [
+          -0.091,
+          1.03900003,
+          0.22
+        ]
+      },
+      "ShinL": {
+        "parent": "ThighL",
+        "local": [
+          -0.02973709,
+          -0.39819109,
+          -0.2681801
+        ],
+        "world": [
+          -0.12073708,
+          0.64080894,
+          -0.0481801
+        ]
+      },
+      "BootL": {
+        "parent": "ShinL",
+        "local": [
+          -0.01226292,
+          -0.44401634,
+          0.14418086
+        ],
+        "world": [
+          -0.133,
+          0.19679262,
+          0.09600076
+        ]
+      },
+      "UpperArmL": {
+        "parent": "Torso",
+        "local": [
+          -0.167,
+          0.23758793,
+          -0.20506105
+        ],
+        "world": [
+          -0.167,
+          1.4301064,
+          -0.07715914
+        ]
+      },
+      "ForearmL": {
+        "parent": "UpperArmL",
+        "local": [
+          -0.1143938,
+          -0.32774436,
+          -0.08231437
+        ],
+        "world": [
+          -0.2813938,
+          1.10236204,
+          -0.15947351
+        ]
+      },
+      "PedalRight": {
+        "parent": "CrankGroup",
+        "local": [
+          0.133,
+          0.16420737,
+          0.04399924
+        ],
+        "world": [
+          0.133,
+          0.44420737,
+          0.10399923
+        ]
+      },
+      "ThighR": {
+        "parent": "Pelvis",
+        "local": [
+          0.091,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.091,
+          1.03900003,
+          0.22
+        ]
+      },
+      "ShinR": {
+        "parent": "ThighR",
+        "local": [
+          0.03912335,
+          -0.24053454,
+          -0.41469687
+        ],
+        "world": [
+          0.13012335,
+          0.79846549,
+          -0.19469687
+        ]
+      },
+      "BootR": {
+        "parent": "ShinR",
+        "local": [
+          0.00287665,
+          -0.27325809,
+          0.37869611
+        ],
+        "world": [
+          0.133,
+          0.5252074,
+          0.18399924
+        ]
+      },
+      "UpperArmR": {
+        "parent": "Torso",
+        "local": [
+          0.167,
+          0.23758793,
+          -0.20506105
+        ],
+        "world": [
+          0.167,
+          1.4301064,
+          -0.07715914
+        ]
+      },
+      "ForearmR": {
+        "parent": "UpperArmR",
+        "local": [
+          0.1143938,
+          -0.32774436,
+          -0.08231437
+        ],
+        "world": [
+          0.2813938,
+          1.10236204,
+          -0.15947351
+        ]
+      },
+      "CapeAnchorLeft": {
+        "parent": "Torso",
+        "local": [
+          -0.12899999,
+          0.32477522,
+          -0.18590191
+        ],
+        "world": [
+          -0.12899999,
+          1.51729369,
+          -0.058
+        ]
+      },
+      "CapeAnchorCenter": {
+        "parent": "Torso",
+        "local": [
+          0.0,
+          0.32403529,
+          -0.1979019
+        ],
+        "world": [
+          0.0,
+          1.51655376,
+          -0.06999999
+        ]
+      },
+      "CapeAnchorRight": {
+        "parent": "Torso",
+        "local": [
+          0.12899999,
+          0.32462275,
+          -0.18590191
+        ],
+        "world": [
+          0.12899999,
+          1.51714122,
+          -0.058
+        ]
+      }
+    },
+    "limbs": {
+      "Left": {
+        "thigh": 0.4810000092406522,
+        "shin": 0.4670000156911787,
+        "upperArm": 0.35676037698816215,
+        "forearmToWrist": 0.21627678846181472,
+        "forearmToGrip": 0.2780416088188862,
+        "gripWorld": [
+          -0.27700001,
+          1.01999998,
+          -0.42500001
+        ],
+        "gripInFork": [
+          -0.27700001,
+          0.153,
+          -0.07800001
+        ],
+        "gripInForearm": [
+          0.00439379,
+          -0.08236206,
+          -0.2655265
+        ],
+        "wristInForearm": [
+          0.0013938,
+          -0.05736208,
+          -0.20852649
+        ],
+        "pedalSpindleWorld": [
+          -0.133,
+          0.11579262,
+          0.01600076
+        ],
+        "ankleFromSpindle": [
+          0.0,
+          0.081,
+          0.08
+        ],
+        "ballContactInBoot": [
+          0.0,
+          -0.0744,
+          -0.08
+        ],
+        "kneeWorld": [
+          -0.12073708,
+          0.64080894,
+          -0.0481801
+        ]
+      },
+      "Right": {
+        "thigh": 0.48099999828889906,
+        "shin": 0.46700000469544645,
+        "upperArm": 0.35676037698816215,
+        "forearmToWrist": 0.21627678846181472,
+        "forearmToGrip": 0.2780416088188862,
+        "gripWorld": [
+          0.27700001,
+          1.01999998,
+          -0.42500001
+        ],
+        "gripInFork": [
+          0.27700001,
+          0.153,
+          -0.07800001
+        ],
+        "gripInForearm": [
+          -0.00439379,
+          -0.08236206,
+          -0.2655265
+        ],
+        "wristInForearm": [
+          -0.0013938,
+          -0.05736208,
+          -0.20852649
+        ],
+        "pedalSpindleWorld": [
+          0.133,
+          0.44420737,
+          0.10399923
+        ],
+        "ankleFromSpindle": [
+          0.0,
+          0.08100003,
+          0.08000001
+        ],
+        "ballContactInBoot": [
+          0.0,
+          -0.07440004,
+          -0.08000001
+        ],
+        "kneeWorld": [
+          0.13012335,
+          0.79846549,
+          -0.19469687
+        ]
+      }
+    }
+  },
+  "vertexAO": {
+    "attribute": "COLOR_0",
+    "raysPerVertex": 40,
+    "tint": "cool contact shadow"
+  },
+  "skin": {
+    "name": "RiderIK",
+    "jointCount": 15,
+    "meshes": [
+      "RiderClothingAndArms",
+      "Rider_TShirt",
+      "Rider_Trousers"
+    ],
+    "restRotations": "identity; inverse bind matrices in metres"
+  },
+  "verification": {
+    "freshBlenderImport": true,
+    "namedPivotsChecked": 25,
+    "hierarchyAndLocalPositionsChecked": true,
+    "boundsCheckedOnEvaluatedMeshes": true,
+    "allPrimitivesHaveColor0": true,
+    "normalizedSkinWeights": true,
+    "protectedPrimitivesCopied": 30,
+    "exportedStrandTriangles": 58000,
+    "strandSkinTriangleIntersections": 0,
+    "allMapsEmbedded": true,
+    "jointReach": {
+      "engine": "Three.js GLTFLoader and SkinnedMesh",
+      "crankSamplesPerLeg": 73,
+      "steeringDegrees": [
+        -20,
+        20
+      ],
+      "steeringSamplesPerArm": 41,
+      "crouchDepthsMetres": [
+        0,
+        0.045
+      ],
+      "combinedPoses": 5986,
+      "maximumHipToAnkle": 0.8536752796577379,
+      "maximumShoulderToWrist": 0.5243541671796542,
+      "maximumShoulderToGrip": 0.5789476730940885,
+      "maximumContactErrorMetres": 7.48634337854881e-09,
+      "evaluatedSkinVertices": 46116,
+      "measuredSoleClearanceMetres": {
+        "Left": -3.5762786829152127e-11,
+        "Right": -7.48634338375298e-09
+      },
+      "opaqueStrandMapsVerified": true,
+      "strandAttributes": {
+        "components": 5800,
+        "segmentsPerRibbon": 5,
+        "rootWidthRangeMm": [
+          2.000068407804024,
+          2.7999472116257538
+        ],
+        "tipWidthMm": 0.25,
+        "minTangentDotLength": 0.999999955152753,
+        "distinctMelaninIds": 5544
+      },
+      "gamePose": {
+        "engine": "RiderView.pose",
+        "poses": 5986,
+        "tuck": [
+          0,
+          0.5
+        ],
+        "maximumSoleErrorMetres": 7.48634337854881e-09,
+        "maximumGripErrorMetres": 1.4142135758410577e-08,
+        "retainsHairBaseColorMap": true,
+        "hasTipFlutter": true,
+        "hairAlphaTest": 0.35
+      }
+    },
+    "webgpuChase": {
+      "glbSha256": "65d3943cd54991e1e9a49579314f8aaa4d9278add100ca949728772c1852cd07",
+      "backend": "webgpu",
+      "pass": true,
+      "viewport": [
+        1920,
+        1080
+      ],
+      "wholeSceneDrawCalls": 117,
+      "pageErrors": [],
+      "webgpuErrors": []
+    }
+  },
+  "surfaceMaps": {
+    "Rider_Boots": {
+      "albedo": "map_leather",
+      "normal": "map_leather_n"
+    },
+    "Bike_FrameCobalt": {
+      "metallicRoughness": "map_cobalt_orm"
+    },
+    "Bike_TireGum": {
+      "albedo": "map_canvas",
+      "normal": "map_canvas_n"
+    },
+    "Bike_TireTread": {
+      "albedo": "map_gravel",
+      "normal": "map_gravel_n"
+    },
+    "Rider_SuitWhite": {
+      "albedo": "map_weave",
+      "normal": "map_weave_n"
+    },
+    "Rider_Hair": {
+      "albedo": "map_locks",
+      "normal": "map_flow",
+      "metallicRoughness": "map_hair_orm"
+    }
+  },
+  "bikeFit": {
+    "saddleRiseMetres": 0.08,
+    "spineForwardDegrees": 40.75520314189691,
+    "leftPedalClock": "5:30",
+    "rightPedalClock": "11:30",
+    "restLeftLegExtension": 0.8990740340261782,
+    "bottomDeadCenterLegExtension": 0.899578203208815
+  },
+  "anatomy": {
+    "source": "base_male_cc0.blend",
+    "object": "GEO-body_male_realistic",
+    "license": "CC0 1.0",
+    "sourceVertices": 10582,
+    "sourcePolygons": 10590,
+    "standingHeight": 1.689961,
+    "pose": "dual-quaternion armature with length-weighted corrective smoothing",
+    "standingRigBones": 45,
+    "garmentSourcePanels": {
+      "tee": 1316,
+      "trousers": 1234
+    },
+    "clothSimulation": {
+      "trousers": {
+        "frames": 18,
+        "gravity": [
+          0.0,
+          0.0,
+          -3.0
+        ],
+        "frontWindDirection": [
+          0,
+          -1,
+          0.06
+        ],
+        "rmsDisplacementMetres": 0.008273016325753241,
+        "maxDisplacementMetres": 0.024024756001546275,
+        "vertices": 2255
+      },
+      "tee": {
+        "frames": 18,
+        "gravity": [
+          0.0,
+          0.0,
+          -3.0
+        ],
+        "frontWindDirection": [
+          0,
+          -1,
+          0.06
+        ],
+        "rmsDisplacementMetres": 0.01612458163696452,
+        "maxDisplacementMetres": 0.07006484591346737,
+        "vertices": 2962
+      }
+    },
+    "groom": {
+      "mesh": "Rider_Hair",
+      "cap": "Rider_HairCap",
+      "strands": 5800,
+      "guides": 41,
+      "tipClumpRange": [
+        0.85,
+        0.94
+      ],
+      "guideRegions": {
+        "fringe": 5,
+        "under fringe": 2,
+        "sideburn": 2,
+        "temple": 6,
+        "side crown": 6,
+        "back crown": 8,
+        "nape": 7,
+        "whorl": 5
+      },
+      "segmentsPerStrand": 5,
+      "triangles": 58000,
+      "flyaways": 145,
+      "rootWidthMm": [
+        2.0,
+        2.8
+      ],
+      "tipWidthMm": 0.25,
+      "triangleCollisionRepairIterations": 0,
+      "visibleRootAboveLinerMm": 2.0,
+      "medianStrandLengthCm": 7.77,
+      "color0": {
+        "r": "occlusion from skull and surrounding fibers",
+        "g": "linear root-to-tip parameter",
+        "b": "constant uniform melanin ID per strand"
+      },
+      "atlas": {
+        "resolution": [
+          1024,
+          1024
+        ],
+        "method": "linear pigment lookup compensating COLOR_0",
+        "gradientSRGB": [
+          "#6B4720",
+          "#A37338",
+          "#C89852"
+        ],
+        "alpha": "opaque",
+        "uvSets": {
+          "0": "width, length",
+          "1": "PBR pigment",
+          "2": "lengthwise tangent for normal and anisotropy"
+        }
+      }
+    }
+  },
+  "reviews": {
+    "engine": "Cycles",
+    "device": "OptiX",
+    "hardware": [
+      "NVIDIA GeForce RTX 4070"
+    ],
+    "samples": 32,
+    "portraitSamples": 96,
+    "hairComparison": {
+      "reference": "rider_hair_closeup.png",
+      "samples": 192,
+      "tilePixels": 640,
+      "shader": "Cycles Principled Hair BSDF / Chiang on imported ribbons",
+      "viewAzimuthDegrees": [
+        0,
+        -90,
+        180,
+        -39
+      ]
+    },
+    "sunDirectionBlender": [
+      0.6005708,
+      -0.45042807,
+      0.6606279
+    ],
+    "reference": "rider_f06.png",
+    "comparisonCamera": {
+      "azimuthDegrees": 19.18446044592438,
+      "elevationDegrees": -1.8300271976478495,
+      "rollDegrees": -9.24685126405733,
+      "focalLengthPx": 1060.0,
+      "principalPointPx": [
+        419.397,
+        289.0
+      ],
+      "fit": "single-image landmark estimate"
+    }
+  }
+}

@@ -1,0 +1,1511 @@
+{
+  "format": "glTF 2.0",
+  "blender": "5.3.0",
+  "units": "metres",
+  "sun_toward_blender_z_up": [
+    0.7911480069160461,
+    -0.39056670665740967,
+    0.4706829786300659
+  ],
+  "renderer": "Cycles / OptiX",
+  "vertex_ao": {
+    "samples_per_face_corner": 64,
+    "max_ray_length_m": 4.5,
+    "distribution": "cosine-weighted Fibonacci hemisphere, sky-weighted; ground included"
+  },
+  "scan_sources": [
+    "Poly Haven / castle_brick_01",
+    "Poly Haven / medieval_blocks_03",
+    "Poly Haven / mossy_rock"
+  ],
+  "texture_codec": "Embedded WebP quality 90",
+  "triangle_hygiene": {
+    "source": "packed glTF index buffers",
+    "min_altitude_m": 1e-05,
+    "also_rejects": "repeated vertex indices"
+  },
+  "bytes_total": 34709692,
+  "triangles_total": 174650,
+  "assets": {
+    "fortress_wall_bay": {
+      "bytes": 4247048,
+      "sha256": "d544f5bc2435d48fffcae770542237ccae98f829b325629d1056d994c25d33eb",
+      "triangles": 20080,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -4.0894,
+        -2.8,
+        -24.0
+      ],
+      "three_max_m": [
+        10.7271,
+        14.0,
+        -0.0
+      ],
+      "three_size_m": [
+        14.8165,
+        16.8,
+        24.0
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 17306,
+          "vertices": 39506,
+          "min_triangle_altitude_m": 0.0115277,
+          "moss_mask": {
+            "min": 0.0118,
+            "p10": 0.0471,
+            "median": 0.1922,
+            "p90": 0.5216,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 1356,
+          "vertices": 2712,
+          "min_triangle_altitude_m": 0.0179669,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0078,
+            "median": 0.0196,
+            "p90": 0.051,
+            "max": 0.1333
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 1418,
+          "vertices": 3118,
+          "min_triangle_altitude_m": 0.0181971,
+          "moss_mask": {
+            "min": 0.6706,
+            "p10": 0.7098,
+            "median": 0.7608,
+            "p90": 0.8,
+            "max": 0.8627
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.1451,
+          "p90": 0.5373,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.2235,
+          "p90": 0.5333,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0549,
+          "p90": 0.1137,
+          "max": 0.1294
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.0549,
+          "max": 0.6118
+        },
+        "exposed_caps": {
+          "min": 1.0,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.0039,
+      "walkway_y_m": 12.69,
+      "walkway_samples": 31,
+      "structural_courses": 31,
+      "foundation_skirt_m": -2.8,
+      "webgpu": {
+        "drawn_triangles": 20080,
+        "pixel_coverage": 0.2668,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "1214d0250a993d8b4a9f2cbd851eb443759fc5e55a3177f72b7e5e43ce32026d",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "fortress_wall_bay_b": {
+      "bytes": 4252664,
+      "sha256": "d3310e1788b82f7fb68d34e7fc0a378556a9e3a721b04d8e7ed23aef08030902",
+      "triangles": 20160,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -3.8543,
+        -2.8,
+        -24.0
+      ],
+      "three_max_m": [
+        10.5984,
+        14.0,
+        -0.0
+      ],
+      "three_size_m": [
+        14.4527,
+        16.8,
+        24.0
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 17386,
+          "vertices": 39690,
+          "min_triangle_altitude_m": 0.0071846,
+          "moss_mask": {
+            "min": 0.0118,
+            "p10": 0.0471,
+            "median": 0.1961,
+            "p90": 0.5333,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 1356,
+          "vertices": 2712,
+          "min_triangle_altitude_m": 0.0179669,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0078,
+            "median": 0.0196,
+            "p90": 0.051,
+            "max": 0.1333
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 1418,
+          "vertices": 3117,
+          "min_triangle_altitude_m": 0.0172268,
+          "moss_mask": {
+            "min": 0.6706,
+            "p10": 0.7098,
+            "median": 0.7608,
+            "p90": 0.8,
+            "max": 0.8627
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.1176,
+          "p90": 0.5294,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.1843,
+          "p90": 0.5255,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0824,
+          "p90": 0.1098,
+          "max": 0.1255
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.0549,
+          "max": 0.6941
+        },
+        "exposed_caps": {
+          "min": 0.9882,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.005,
+      "walkway_y_m": 12.69,
+      "walkway_samples": 31,
+      "structural_courses": 32,
+      "foundation_skirt_m": -2.8,
+      "webgpu": {
+        "drawn_triangles": 20160,
+        "pixel_coverage": 0.2668,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "0f7d49f90431be4673fdc01b707c9ba73c9d9fba2fb4dcd80505418f245a41a4",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "fortress_wall_bay_c": {
+      "bytes": 4589396,
+      "sha256": "2e3b79c871f922fd703798feffc5eb1f93fd12b462625be06e7f5bbd22a3a7dc",
+      "triangles": 20825,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -3.7076,
+        -2.8,
+        -24.0
+      ],
+      "three_max_m": [
+        10.6657,
+        14.0,
+        -0.0
+      ],
+      "three_size_m": [
+        14.3732,
+        16.8,
+        24.0
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 18139,
+          "vertices": 41755,
+          "min_triangle_altitude_m": 0.0096872,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0,
+            "median": 0.1686,
+            "p90": 0.5098,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 1356,
+          "vertices": 2712,
+          "min_triangle_altitude_m": 0.0179669,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0078,
+            "median": 0.0196,
+            "p90": 0.051,
+            "max": 0.1333
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 1330,
+          "vertices": 2854,
+          "min_triangle_altitude_m": 0.0159851,
+          "moss_mask": {
+            "min": 0.6706,
+            "p10": 0.702,
+            "median": 0.749,
+            "p90": 0.8,
+            "max": 0.8627
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.1098,
+          "p90": 0.5216,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.1294,
+          "p90": 0.5137,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0784,
+          "p90": 0.1098,
+          "max": 0.1255
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.051,
+          "max": 0.6
+        },
+        "bore": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0588,
+          "p90": 0.0863,
+          "max": 0.2039
+        },
+        "exposed_caps": {
+          "min": 0.9882,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.0048,
+      "walkway_y_m": 12.69,
+      "walkway_samples": 31,
+      "structural_courses": 30,
+      "foundation_skirt_m": -2.8,
+      "culvert": {
+        "back_x_m": 5.45,
+        "lining_and_clearance_rays": 1611,
+        "intersecting_vegetation_triangles": 0,
+        "maximum_sampled_lining_moss_mask": 0
+      },
+      "webgpu": {
+        "drawn_triangles": 20825,
+        "pixel_coverage": 0.2668,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "33b5984978f3239bcac3f216e6c8280e982d32b9ad6fb87089b6b4d51a7c0d47",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "fortress_turret_large": {
+      "bytes": 4442716,
+      "sha256": "58b5e02cca434f8e97a99dec61a0933f70fe97f96495fc1bb4aea83a61e1337b",
+      "triangles": 32212,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -9.27,
+        -2.8,
+        -8.18
+      ],
+      "three_max_m": [
+        9.27,
+        18.0,
+        7.88
+      ],
+      "three_size_m": [
+        18.54,
+        20.8,
+        16.06
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 25628,
+          "vertices": 56638,
+          "min_triangle_altitude_m": 0.0084593,
+          "moss_mask": {
+            "min": 0.0118,
+            "p10": 0.0471,
+            "median": 0.1882,
+            "p90": 0.549,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 5672,
+          "vertices": 11200,
+          "min_triangle_altitude_m": 0.022024,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0039,
+            "median": 0.0157,
+            "p90": 0.051,
+            "max": 0.149
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 912,
+          "vertices": 2096,
+          "min_triangle_altitude_m": 0.0165749,
+          "moss_mask": {
+            "min": 0.6745,
+            "p10": 0.7098,
+            "median": 0.7686,
+            "p90": 0.8,
+            "max": 0.8627
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.1804,
+          "p90": 0.5529,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.2549,
+          "p90": 0.5569,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0431,
+          "p90": 0.0471,
+          "max": 0.1216
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.051,
+          "max": 0.6706
+        },
+        "arcade_inside": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.051,
+          "p90": 0.2275,
+          "max": 0.3373
+        },
+        "exposed_caps": {
+          "min": 1.0,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.0413,
+      "crown_diameter_m": 11.1,
+      "structural_courses": 34,
+      "corbels": 26,
+      "merlons": 34,
+      "foundation_skirt_m": -2.8,
+      "webgpu": {
+        "drawn_triangles": 32212,
+        "pixel_coverage": 0.2563,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "5f9771d8b37c57b72659a01dc2a5d2f32ee16720b3ab4708bfdd9faa10ae57be",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "fortress_turret_large_b": {
+      "bytes": 4477880,
+      "sha256": "f1b727d522362234f0c65a9d895ec443bb4e5d68828c4d907667833a72aa1f5b",
+      "triangles": 32712,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -8.7488,
+        -2.8,
+        -8.9687
+      ],
+      "three_max_m": [
+        8.4689,
+        18.0,
+        8.7406
+      ],
+      "three_size_m": [
+        17.2177,
+        20.8,
+        17.7093
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 26128,
+          "vertices": 57788,
+          "min_triangle_altitude_m": 0.0084593,
+          "moss_mask": {
+            "min": 0.0118,
+            "p10": 0.0431,
+            "median": 0.1843,
+            "p90": 0.5137,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 5672,
+          "vertices": 11200,
+          "min_triangle_altitude_m": 0.021671,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0039,
+            "median": 0.0157,
+            "p90": 0.051,
+            "max": 0.149
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 912,
+          "vertices": 2095,
+          "min_triangle_altitude_m": 0.0171044,
+          "moss_mask": {
+            "min": 0.6745,
+            "p10": 0.7098,
+            "median": 0.7686,
+            "p90": 0.8,
+            "max": 0.8627
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.1725,
+          "p90": 0.549,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.2549,
+          "p90": 0.5569,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0431,
+          "p90": 0.0471,
+          "max": 0.1294
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.051,
+          "max": 0.7294
+        },
+        "arcade_inside": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.051,
+          "p90": 0.2275,
+          "max": 0.3373
+        },
+        "exposed_caps": {
+          "min": 0.9804,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.0198,
+      "crown_diameter_m": 11.1,
+      "structural_courses": 34,
+      "corbels": 26,
+      "merlons": 34,
+      "foundation_skirt_m": -2.8,
+      "webgpu": {
+        "drawn_triangles": 32712,
+        "pixel_coverage": 0.2612,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "2ae3bb29059b0ecf4eab25625996cc17b6529de37270bde131ba83fa5f44d0d4",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "fortress_turret_small": {
+      "bytes": 3455324,
+      "sha256": "e62f191833c0f015ecc775e01ba671817e092d87bb51af62d4a231da186ebb1f",
+      "triangles": 17656,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -6.8,
+        -2.8,
+        -5.6405
+      ],
+      "three_max_m": [
+        6.8,
+        14.0,
+        5.3706
+      ],
+      "three_size_m": [
+        13.6,
+        16.8,
+        11.0111
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 12892,
+          "vertices": 28126,
+          "min_triangle_altitude_m": 0.0068495,
+          "moss_mask": {
+            "min": 0.0118,
+            "p10": 0.0549,
+            "median": 0.2,
+            "p90": 0.5686,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 3972,
+          "vertices": 7844,
+          "min_triangle_altitude_m": 0.0215949,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0039,
+            "median": 0.0196,
+            "p90": 0.0549,
+            "max": 0.1255
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 792,
+          "vertices": 1854,
+          "min_triangle_altitude_m": 0.016584,
+          "moss_mask": {
+            "min": 0.6863,
+            "p10": 0.7255,
+            "median": 0.7804,
+            "p90": 0.8,
+            "max": 0.8627
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.1451,
+          "p90": 0.5569,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.2314,
+          "p90": 0.5608,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0431,
+          "p90": 0.0471,
+          "max": 0.1176
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.051,
+          "max": 0.6784
+        },
+        "arcade_inside": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.1843,
+          "max": 0.3922
+        },
+        "exposed_caps": {
+          "min": 0.9882,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.0228,
+      "crown_diameter_m": 4.8,
+      "structural_courses": 29,
+      "corbels": 18,
+      "merlons": 23,
+      "foundation_skirt_m": -2.8,
+      "webgpu": {
+        "drawn_triangles": 17656,
+        "pixel_coverage": 0.1123,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "19b7b1360bfcc9d84f87913fdd6a0c5bc3c2bd05e6b57ff5f6a802e809cef9aa",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "aqueduct_arch": {
+      "bytes": 3274204,
+      "sha256": "0dbd1bd8203c5da4d30787f1e40189451d2b70d67eafdc8a7062f618c464b32a",
+      "triangles": 13140,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -4.5,
+        -18.0,
+        -18.0
+      ],
+      "three_max_m": [
+        4.5,
+        0.75,
+        18.0
+      ],
+      "three_size_m": [
+        9.0,
+        18.75,
+        36.0
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 4046,
+          "vertices": 7804,
+          "min_triangle_altitude_m": 0.0005631,
+          "moss_mask": {
+            "min": 0.0078,
+            "p10": 0.0431,
+            "median": 0.1451,
+            "p90": 0.3635,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 5792,
+          "vertices": 10400,
+          "min_triangle_altitude_m": 0.0002241,
+          "moss_mask": {
+            "min": 0.0039,
+            "p10": 0.0118,
+            "median": 0.0392,
+            "p90": 0.098,
+            "max": 0.1725
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 3302,
+          "vertices": 7765,
+          "min_triangle_altitude_m": 0.0015747,
+          "moss_mask": {
+            "min": 0.6745,
+            "p10": 0.698,
+            "median": 0.7725,
+            "p90": 0.8573,
+            "max": 0.9176
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.4275,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.4471,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.0588,
+          "p90": 0.2275,
+          "max": 0.502
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0431,
+          "p90": 0.4471,
+          "max": 0.4784
+        },
+        "exposed_caps": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0431,
+          "p90": 0.0431,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.1169,
+      "webgpu": {
+        "drawn_triangles": 13140,
+        "pixel_coverage": 0.3096,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "326757fa8663c2085a244474d51f96d0c8ee5b21fff9b9b32b511f639583faff",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "gate_arch": {
+      "bytes": 3080672,
+      "sha256": "fe79e16a4953c18bfa3c3e2e77c2488f498df092179cc99065941a2b7e185830",
+      "triangles": 10808,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -13.74,
+        0.0,
+        -2.5
+      ],
+      "three_max_m": [
+        13.74,
+        26.0,
+        2.5
+      ],
+      "three_size_m": [
+        27.48,
+        26.0,
+        5.0
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 2060,
+          "vertices": 3864,
+          "min_triangle_altitude_m": 0.0003034,
+          "moss_mask": {
+            "min": 0.0078,
+            "p10": 0.0314,
+            "median": 0.1216,
+            "p90": 0.2941,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 6032,
+          "vertices": 10932,
+          "min_triangle_altitude_m": 0.0020991,
+          "moss_mask": {
+            "min": 0.0,
+            "p10": 0.0078,
+            "median": 0.0275,
+            "p90": 0.098,
+            "max": 0.1725
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 2716,
+          "vertices": 6397,
+          "min_triangle_altitude_m": 0.0012295,
+          "moss_mask": {
+            "min": 0.6745,
+            "p10": 0.702,
+            "median": 0.7765,
+            "p90": 0.851,
+            "max": 0.9176
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.051,
+          "p90": 0.4235,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.4392,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0471,
+          "median": 0.0588,
+          "p90": 0.149,
+          "max": 0.2549
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0902,
+          "p90": 0.3231,
+          "max": 0.4471
+        },
+        "exposed_caps": {
+          "min": 1.0,
+          "p10": 1.0,
+          "median": 1.0,
+          "p90": 1.0,
+          "max": 1.0
+        }
+      },
+      "grass_max_displacement_m": 0.1074,
+      "webgpu": {
+        "drawn_triangles": 10808,
+        "pixel_coverage": 0.3203,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "6431e4e3fcf78aeb9dcd11250f1efb7d51eb396038786e4fe3237a37850529ef",
+        "identical_non_image_buffer_views": 56
+      }
+    },
+    "bastion_ramp": {
+      "bytes": 2889788,
+      "sha256": "bd64f0e8ff65ac5ce974dbb64973c5dc51f1eb0e582ad0ddd28427e8bc30b3c1",
+      "triangles": 7057,
+      "degenerate_triangles": [],
+      "pivot_xyz_m": [
+        0,
+        0,
+        0
+      ],
+      "three_min_m": [
+        -4.0,
+        0.0,
+        -18.0
+      ],
+      "three_max_m": [
+        4.0,
+        4.2,
+        -0.0
+      ],
+      "three_size_m": [
+        8.0,
+        4.2,
+        18.0
+      ],
+      "images": {
+        "Dressed limestone": [
+          2048,
+          2048
+        ],
+        "Lime occlusion roughness": [
+          1024,
+          1024
+        ],
+        "Dressed limestone relief": [
+          1536,
+          1536
+        ],
+        "Ivory limestone": [
+          1024,
+          1024
+        ],
+        "Ivory limestone relief": [
+          1024,
+          1024
+        ],
+        "Olive bryophytes": [
+          768,
+          768
+        ],
+        "Cushion relief": [
+          512,
+          512
+        ]
+      },
+      "materials": {
+        "Fortress_Stone": {
+          "triangles": 2572,
+          "vertices": 4660,
+          "min_triangle_altitude_m": 0.0006901,
+          "moss_mask": {
+            "min": 0.0392,
+            "p10": 0.1059,
+            "median": 0.4039,
+            "p90": 0.7961,
+            "max": 0.8588
+          }
+        },
+        "Fortress_TrimLight": {
+          "triangles": 1420,
+          "vertices": 2840,
+          "min_triangle_altitude_m": 0.0070057,
+          "moss_mask": {
+            "min": 0.0039,
+            "p10": 0.0192,
+            "median": 0.0627,
+            "p90": 0.1255,
+            "max": 0.1725
+          }
+        },
+        "Fortress_Moss": {
+          "triangles": 3065,
+          "vertices": 7244,
+          "min_triangle_altitude_m": 0.0007258,
+          "moss_mask": {
+            "min": 0.6745,
+            "p10": 0.7059,
+            "median": 0.7765,
+            "p90": 0.8549,
+            "max": 0.9176
+          }
+        }
+      },
+      "ao": {
+        "all": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0549,
+          "p90": 0.5569,
+          "max": 1.0
+        },
+        "stone_faces": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0863,
+          "p90": 0.8392,
+          "max": 1.0
+        },
+        "mortar": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.051,
+          "p90": 0.4235,
+          "max": 0.502
+        },
+        "ground_contact": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.0471,
+          "p90": 0.4431,
+          "max": 0.451
+        },
+        "exposed_caps": {
+          "min": 0.0431,
+          "p10": 0.0431,
+          "median": 0.9647,
+          "p90": 0.9765,
+          "max": 0.9765
+        }
+      },
+      "grass_max_displacement_m": 0.0162,
+      "webgpu": {
+        "drawn_triangles": 7057,
+        "pixel_coverage": 0.0686,
+        "texture_sizes": [
+          "1024x1024",
+          "1536x1536",
+          "2048x2048",
+          "512x512",
+          "768x768"
+        ]
+      },
+      "pass7_geometry": {
+        "baseline_glb_sha256": "e1291371cf9681e5475b6dea3cafe89be521634ace5a68cdcd5a9309290dc419",
+        "identical_non_image_buffer_views": 56
+      }
+    }
+  },
+  "webgpu_verification": {
+    "matched_by": "sha256 of each GLB on disk, in stats.json and as hashed in the page",
+    "backend": "WebGPU",
+    "three_revision": "187",
+    "browser": "158.0.4370.61",
+    "readback": "64x64 RGBA8, alpha>0 counted as drawn",
+    "validation_errors": [],
+    "game_establishing_view": {
+      "backend": "webgpu",
+      "draw_calls": 104,
+      "triangles": 17749187,
+      "asset_errors": [],
+      "errors": [],
+      "ready": true,
+      "console_and_page_errors": [],
+      "view": "establishing",
+      "size": [
+        1920,
+        1080
+      ],
+      "image": ".work/webgpu_establishing_v7.png",
+      "image_sha256": "00c735f13337c4cc2e3be57bc1ad2e3dada40984a621ad21362190b6bc59b4f6",
+      "matched_staged_files": 9
+    }
+  },
+  "wall_texture_pass": {
+    "source": "cand_astra_wall.png",
+    "source_sha256": "63bfa562b0b1d6d8b71257ae604a4a15c4591637d335972b55787c8c594ff025",
+    "source_display_luma": {
+      "mean": 0.65103,
+      "stddev": 0.12165
+    },
+    "masters_directory": "textures_v7",
+    "masters": {
+      "stone_albedo.png": {
+        "sha256": "550bc96686b52f76e7eb3cd5fa13b8dcce685e7b609147a21cfefb14aacbfcde",
+        "resolution": [
+          1254,
+          1254
+        ],
+        "display_luma": {
+          "mean": 0.69,
+          "stddev": 0.12
+        }
+      },
+      "stone_normal.png": {
+        "sha256": "d1ae93b1d2300cd50034683f49e16db220ca3801d9a25a5ea12eab4504a9311e",
+        "resolution": [
+          1254,
+          1254
+        ]
+      },
+      "trim_albedo.png": {
+        "sha256": "3258c268af90cca972a198d26fb837047e9000eb3878f34062a943b49f3c4fb6",
+        "resolution": [
+          1254,
+          1254
+        ],
+        "display_luma": {
+          "mean": 0.79,
+          "stddev": 0.084
+        }
+      },
+      "trim_normal.png": {
+        "sha256": "3fb03da065d7e2e71ae4a9eddff09dd67544e96503c57052eca7e85bd6a93e25",
+        "resolution": [
+          1254,
+          1254
+        ]
+      }
+    },
+    "luma_measurement": "Rec. 709 coefficients on sRGB-encoded RGB, normalized to 0..1",
+    "embedded_face_chart_display_luma": {
+      "Dressed limestone": {
+        "mean": 0.69057,
+        "stddev": 0.1197
+      },
+      "Ivory limestone": {
+        "mean": 0.79064,
+        "stddev": 0.08369
+      }
+    },
+    "embedded_webp_quality": 90,
+    "stone_face_charts": 24,
+    "stone_albedo_size": 2048,
+    "stone_normal_size": 1536,
+    "trim_map_size": 1024,
+    "normal_convention": "tangent space, OpenGL +Y",
+    "chart_layout": "24 single-stone crops, four columns by six rows, in the upper three quarters of each UV atlas. The lower left carries seven courses for flat wall returns. The lower right preserves the cobbled invert on the culvert variant.",
+    "other_surfaces": "Original moss and cobbled invert; existing packed surface roughness with registered occlusion and roughness in flat wall returns.",
+    "review_sha256": {
+      "review_zoom_turret_v7.png": "66c1351cea450c9bda55feda01da09bc49c72d691abdea6ec2c8c84adb5bab96",
+      "review_compare_v7.png": "51e9d96533c6f107002271651ca0208876f68b09ed8592628798c1361f8464b4",
+      "review_close_masonry_v7.png": "6c2773d62fc7d27d7b160115838b73567fd4b03d041d0fd74269bc26eae4e79e"
+    }
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "alpine_range": {
+    "bytes": 11908156,
+    "triangles": 50422,
+    "primitives": 1,
+    "nodes": [
+      "Western_Alpine_Range"
+    ],
+    "material": "Alpine_Mountain",
+    "triangles_per_mesh": {
+      "Western_Alpine_Range": 50422
+    },
+    "embedded_images": {
+      "Alpine_Erosion_Normal": [
+        2048,
+        2048
+      ],
+      "Alpine_Rock_and_Neve": [
+        2048,
+        2048
+      ]
+    },
+    "color_0_min": [
+      0.1843,
+      0.0,
+      0.0
+    ],
+    "color_0_max": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "tier_peaks_m": [
+      271.4,
+      497.3,
+      531.2
+    ]
+  },
+  "pine_ridge_trees": {
+    "bytes": 2418368,
+    "triangles": 19376,
+    "primitives": 3,
+    "nodes": [
+      "Spruce_Copse",
+      "Spruce_Outcrop",
+      "Spruce_Stand"
+    ],
+    "material": "Alpine_Pine",
+    "triangles_per_mesh": {
+      "Spruce_Copse": 4708,
+      "Spruce_Outcrop": 6169,
+      "Spruce_Stand": 8499
+    },
+    "embedded_images": {
+      "Alpine_Pine_Pigments": [
+        32,
+        8
+      ]
+    },
+    "color_0_min": [
+      0.55,
+      0.55,
+      0.55
+    ],
+    "color_0_max": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "stand_tree_heights_m": {
+      "Spruce_Stand": [
+        22,
+        18.2,
+        16.5,
+        19.3,
+        12.5,
+        10.8,
+        8
+      ],
+      "Spruce_Copse": [
+        18.3,
+        16.8,
+        12.3,
+        9.6
+      ],
+      "Spruce_Outcrop": [
+        20.7,
+        17.4,
+        15.2,
+        18.1,
+        10.6
+      ]
+    }
+  },
+  "blender": "5.3.0",
+  "engine": "Cycles",
+  "device": "OPTIX",
+  "gpu": [
+    "NVIDIA GeForce RTX 4070"
+  ],
+  "sun_direction_blender": [
+    0.600571,
+    -0.450428,
+    0.660628
+  ],
+  "reimport_bounds_yup_m": {
+    "alpine_range": {
+      "Western_Alpine_Range": {
+        "pivot_yup_m": [
+          0.0,
+          0.0,
+          -0.0
+        ],
+        "min_yup_m": [
+          -1800.0,
+          0.0,
+          -4200.0
+        ],
+        "max_yup_m": [
+          0.0,
+          531.225,
+          600.0
+        ]
+      },
+      "size_xyz_m": [
+        1800.0,
+        531.225,
+        4800.0
+      ]
+    },
+    "pine_ridge_trees": {
+      "Spruce_Copse": {
+        "pivot_yup_m": [
+          0.0,
+          0.0,
+          -45.0
+        ],
+        "min_yup_m": [
+          -8.11,
+          0.0,
+          -55.768
+        ],
+        "max_yup_m": [
+          5.029,
+          18.3,
+          -38.004
+        ]
+      },
+      "Spruce_Outcrop": {
+        "pivot_yup_m": [
+          0.0,
+          0.0,
+          -90.0
+        ],
+        "min_yup_m": [
+          -9.472,
+          0.0,
+          -102.238
+        ],
+        "max_yup_m": [
+          6.988,
+          20.7,
+          -75.166
+        ]
+      },
+      "Spruce_Stand": {
+        "pivot_yup_m": [
+          0.0,
+          0.0,
+          -0.0
+        ],
+        "min_yup_m": [
+          -10.603,
+          0.0,
+          -20.146
+        ],
+        "max_yup_m": [
+          6.176,
+          22.0,
+          13.978
+        ]
+      },
+      "size_xyz_m": [
+        17.591,
+        22.0,
+        116.216
+      ]
+    }
+  },
+  "usage": {
+    "alpine_range": "Place the origin west of the route. Mesh extends from local X=0 to -1800. The review eye is 2130\u20132260 m east of the origin. Data COLOR_0 must be read separately from the albedo texture.",
+    "pine_ridge_trees": "Instance one named mesh geometry per stand around its local origin. The three display nodes are spaced along -Z."
+  }
+}

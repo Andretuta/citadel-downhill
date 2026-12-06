@@ -1,0 +1,281 @@
+{
+  "asset": "Grand White Citadel",
+  "units": "metres",
+  "triangles": 239654,
+  "bounds_three_y_up_m": {
+    "min": [
+      -314.5479,
+      0.0,
+      -203.3887
+    ],
+    "max": [
+      349.0737,
+      560.0,
+      138.4901
+    ],
+    "size": [
+      663.6216,
+      560.0,
+      341.8787
+    ]
+  },
+  "pivot_three_xyz_m": [
+    0,
+    0,
+    0
+  ],
+  "front": {
+    "blender": [
+      0,
+      -1,
+      0
+    ],
+    "three_js": [
+      0,
+      0,
+      1
+    ],
+    "export_yup": true,
+    "front_turnaround_camera_three_direction_from_asset": [
+      0,
+      0.075,
+      1
+    ],
+    "fresh_import_raycast": {
+      "facade_hit_three_xyz_m": [
+        85.0,
+        363.5,
+        -15.724
+      ],
+      "hit_face_normal_three": [
+        0.0017,
+        0.0674,
+        0.9977
+      ],
+      "spire_hit_blender_y_m": 120.655,
+      "clear_upper_aperture_rays": 248,
+      "nine_point_jamb_and_crown_survey_blender_y_m_by_order": [
+        15.64,
+        18.67,
+        25.19,
+        33.59,
+        41.99,
+        50.39,
+        58.79
+      ]
+    }
+  },
+  "materials": [
+    "Citadel_DarkRecess",
+    "Citadel_DomeCream",
+    "Citadel_Limestone"
+  ],
+  "glb_mesh_primitives": 3,
+  "glb_bytes": 20801204,
+  "embedded_textures": {
+    "dimensions_px": [
+      1024,
+      1024
+    ],
+    "nominal_tile_metres": 8,
+    "coordinates": "world-scale box projection; meridian unwrap on dome shells",
+    "maps": {
+      "Citadel_DomeCream": {
+        "albedo": "CreamPanels_Albedo",
+        "normal": "CreamPanels_Normal"
+      },
+      "Citadel_Limestone": {
+        "albedo": "Alabaster_Albedo",
+        "normal": "Alabaster_Normal"
+      }
+    }
+  },
+  "vertex_occlusion": {
+    "attribute": "COLOR_0",
+    "source": "Color",
+    "hemisphere_rays": 28,
+    "outer_radius_m": 26,
+    "inner_radius_m": 6.5,
+    "surfaces": [
+      {
+        "mesh": "Limestone",
+        "samples": 371286,
+        "range_linear": [
+          0.24,
+          1
+        ]
+      },
+      {
+        "mesh": "DomeCream",
+        "samples": 3008,
+        "range_linear": [
+          0.24,
+          1
+        ]
+      },
+      {
+        "mesh": "DarkRecess",
+        "samples": 18623,
+        "range_linear": [
+          0.24,
+          1
+        ]
+      }
+    ]
+  },
+  "tiers": {
+    "0_foothill_town": {
+      "recessed windows and undercroft openings": 1752,
+      "windowed dwelling and attic shells": 466,
+      "capped chimneys": 145,
+      "neighbourhood bell towers": 21,
+      "foothill domes": 130,
+      "buildings in western -300 to +40 m band": 297,
+      "open rooftop bell-cotes": 84,
+      "foothill pitched roofs": 131,
+      "vaulted terrace foundations": 352,
+      "gable dormers": 86,
+      "crow-stepped gables": 31,
+      "distinct foothill buildings": 402,
+      "arched stair crossings": 8,
+      "retaining terraces": 8
+    },
+    "1_palaces": {
+      "palace halls": 16,
+      "chapels": 26,
+      "corner turrets": 51,
+      "hero basilica dome diameter m": 38.8,
+      "hillside lane houses": 98,
+      "west terrace loggia bays": 3,
+      "framed V balcony": 1,
+      "recessed windows and undercroft openings": 393,
+      "windowed dwelling and attic shells": 106,
+      "vaulted terrace foundations": 69,
+      "arched stair crossings": 1,
+      "flying palace buttresses": 16,
+      "gable dormers": 36,
+      "open rooftop bell-cotes": 26
+    },
+    "2_drum_keep": {
+      "shaft pilasters": 28,
+      "corbel brackets": 28,
+      "open crown gallery bays": 28,
+      "merlons": 28,
+      "hemispherical cap": 1
+    },
+    "3_triumphal_arches": {
+      "upper stepped archivolts": 7,
+      "upper vault depth m": 52.98,
+      "archivolt step depths m": [
+        3.2,
+        6.6,
+        8.4,
+        8.4,
+        8.4,
+        8.4,
+        8.4
+      ],
+      "archivolt radial steps m": [
+        3.5,
+        2.75,
+        2.25,
+        2.25,
+        2.25,
+        2.25,
+        2.25
+      ],
+      "upper inner radius m": 72.0,
+      "archivolt jamb foot m": 201,
+      "lower stepped archivolts": 3,
+      "upper blind lancet bays": 29,
+      "upper crown frieze bays per side": 34,
+      "bridge colonnade bays per side": 23,
+      "recessed cathedral spire": 1,
+      "spire centre Blender Y": 128,
+      "upper portal front Blender Y": 15.8
+    },
+    "4_crown_and_spires": {
+      "western needle towers": 2,
+      "rectangular chapter belfry": 1,
+      "chapter belfry front shaft bays": 3,
+      "chapter belfry parapet m": 362.7,
+      "upper fluted crown towers": 2,
+      "upper crown corner pinnacles": 8,
+      "eastern vaulted gallery bays": 4,
+      "rear crossing tower heights m": [
+        548,
+        560
+      ]
+    }
+  },
+  "verification": {
+    "fresh_scene_import": true,
+    "triangles": 239654,
+    "source_bounds_m": {
+      "min": [
+        -314.5479,
+        0.0,
+        -203.3887
+      ],
+      "max": [
+        349.0737,
+        560.0,
+        138.4901
+      ],
+      "size": [
+        663.6216,
+        560.0,
+        341.8787
+      ]
+    },
+    "finial_caps_on_imported_mesh": {
+      "tips_checked": 221,
+      "minimum_diameter_across_flats_m": 0.9599
+    },
+    "GLB_COLOR_0_on_every_primitive": true,
+    "GLB_TEXCOORD_0_on_every_primitive": true,
+    "renderer": "Cycles OptiX",
+    "devices": [
+      "NVIDIA GeForce RTX 4070"
+    ],
+    "all_final_views_rendered_from_imported_GLB": true
+  },
+  "reference_camera": {
+    "method": "perspective fit to frame_01 crop landmarks, source lens metadata unavailable",
+    "focal_length_in_crop_pixels": 3000.0,
+    "crop_px": [
+      1100,
+      950
+    ],
+    "azimuth_deg": 24,
+    "horizon_y_in_crop_px": 915,
+    "sun_direction_blender": [
+      0.6,
+      -0.45,
+      0.66
+    ],
+    "sun_direction_blender_unit": [
+      0.600570797920227,
+      -0.4504280686378479,
+      0.6606279015541077
+    ],
+    "sun_color_srgb": "#FFF9EC",
+    "shadow_core_srgb": "#385CE6",
+    "foothill_fill_srgb": "#858EF1",
+    "horizon_srgb": "#CDC6FA",
+    "lighting": "single canonical sun and broad sky fill on all five views; height-based valley haze"
+  },
+  "visual_review": {
+    "revisions": [
+      "Tier 0 recessed lancets, crowned chimneys, open bell-cotes, dormers and crow steps",
+      "Vaulted street foundations and arched stair crossings at terrace landings",
+      "Tier 1 palace undercrofts, flying buttresses and windowed street elevations",
+      "Embedded ashlar and panelled cream stone with tangent-space relief",
+      "Lower-town and inset lenses use the imported PBR materials directly"
+    ],
+    "remaining_differences": [
+      "The hidden rear and right elevations are inferred",
+      "The review isolates architecture from the foreground cliff, meadow and rider"
+    ]
+  }
+}

@@ -1,0 +1,47 @@
+# Dependencies and build output
+node_modules/
+dist/
+artifacts/
+.wrangler/
+*.log
+*.tmp
+.npmrc
+
+# OS cruft
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+
+# Commercial UI sound pack (not redistributable). Drop your own files into
+# public/assets/audio/ui/ — see the README there. The game plays without them.
+public/assets/audio/ui/**/*.ogg
+public/assets/audio/ui/**/*.wav
+public/assets/audio/ui/**/*.mp3
+public/assets/audio/ui/**/*.m4a
+public/assets/audio/ui/**/*.opus
+public/assets/audio/ui/**/*.flac
+public/assets/audio/ui/**/*.webm
+public/assets/audio/ui/**/*.aac
+
+# Blender binaries and renders: the Python generators are the source of truth.
+blender/**/*.blend
+blender/**/*.blend1
+blender/**/*.glb
+blender/**/*.gltf
+blender/**/*.bin
+blender/**/*.png
+blender/**/*.jpg
+blender/**/*.jpeg
+blender/**/*.webp
+blender/**/*.exr
+blender/**/*.hdr
+blender/**/*.npz
+blender/**/tmp/
+blender/**/cache/
+# Private reference crops (not distributed)
+blender/ref/
+# Dot-prefixed scratch files and work folders from authoring passes
+blender/**/.*

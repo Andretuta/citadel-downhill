@@ -1,0 +1,1359 @@
+{
+  "units": "meters",
+  "up": "+Y",
+  "forward": "-Z",
+  "total_triangles": 154903,
+  "original_seven_triangles": 99599,
+  "coverage_method": "First visible surface from 14,000 equally spaced meadow-side rays per module. Growth includes sculpted flora and stone with interpolated COLOR_0.b >= 0.55.",
+  "verification": "Blender 5.3 clean scene reimport per GLB; binary primitive and material inspection",
+  "review": {
+    "renderer": "Cycles OptiX, Standard sRGB",
+    "camera": "Off-axis perspective fit to the two large turret crowns in wall_cliff_f01",
+    "assembled_wall_variants": [
+      "fortress_wall_bay",
+      "fortress_wall_bay_b",
+      "fortress_wall_bay_c"
+    ],
+    "assembled_large_turret_variants": [
+      "fortress_turret_large",
+      "fortress_turret_large_b"
+    ],
+    "toward_sun_blender": [
+      0.600570797920227,
+      -0.4504280686378479,
+      0.6606279015541077
+    ],
+    "cliff_casts_meadow_shadows": false,
+    "hillside_contact": {
+      "buried_toe_samples": 1858,
+      "minimum_meadow_cover_m": 0.396
+    }
+  },
+  "assets": {
+    "fortress_wall_bay": {
+      "triangles": 19299,
+      "budget": [
+        4000,
+        19500
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -4.0894,
+          -2.8,
+          -24.0
+        ],
+        "max": [
+          10.72712,
+          14.0,
+          -0.0
+        ],
+        "size": [
+          14.81652,
+          16.8,
+          24.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "bottom meadow-side entry corner",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 5615,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.0633,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 18201948,
+      "colluvial_bank": {
+        "skirt_bottom_m": -2.8,
+        "samples": 192,
+        "crest_above_grade_range_m": [
+          1.517,
+          2.824
+        ],
+        "toe_from_wall_at_grade_range_m": [
+          2.048,
+          3.395
+        ],
+        "matching_modular_ends": true
+      },
+      "visible_meadow_facade": {
+        "lower_half": {
+          "growth_percent": 52.46,
+          "sculpted_percent": 26.89
+        },
+        "whole_facade": {
+          "growth_percent": 56.71,
+          "sculpted_percent": 14.51
+        }
+      },
+      "ride_surface": "Flat wall walk at Y=12.69 m, checked at 153 points; exact 24 m module length."
+    },
+    "fortress_turret_large": {
+      "triangles": 18704,
+      "budget": [
+        5000,
+        20000
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -8.31091,
+          -2.8,
+          -7.211
+        ],
+        "max": [
+          8.31091,
+          18.0,
+          6.911
+        ],
+        "size": [
+          16.62183,
+          20.8,
+          14.122
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "base center",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 5744,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.145,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 18105480,
+      "colluvial_bank": {
+        "skirt_bottom_m": -2.8,
+        "samples": 96,
+        "crest_above_grade_range_m": [
+          1.241,
+          3.028
+        ],
+        "toe_from_wall_at_grade_range_m": [
+          1.833,
+          3.381
+        ]
+      },
+      "visible_meadow_facade": {
+        "lower_half": {
+          "growth_percent": 49.67,
+          "sculpted_percent": 21.51
+        },
+        "whole_facade": {
+          "growth_percent": 50.83,
+          "sculpted_percent": 12.01
+        }
+      }
+    },
+    "fortress_turret_small": {
+      "triangles": 9698,
+      "budget": [
+        2500,
+        10000
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -6.756,
+          -2.8,
+          -5.59686
+        ],
+        "max": [
+          6.756,
+          14.0,
+          5.32688
+        ],
+        "size": [
+          13.512,
+          16.8,
+          10.92373
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "base center",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 2704,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.0595,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 16875924,
+      "colluvial_bank": {
+        "skirt_bottom_m": -2.8,
+        "samples": 96,
+        "crest_above_grade_range_m": [
+          1.238,
+          2.99
+        ],
+        "toe_from_wall_at_grade_range_m": [
+          1.833,
+          3.406
+        ]
+      },
+      "visible_meadow_facade": {
+        "lower_half": {
+          "growth_percent": 54.66,
+          "sculpted_percent": 26.63
+        },
+        "whole_facade": {
+          "growth_percent": 57.38,
+          "sculpted_percent": 14.49
+        }
+      }
+    },
+    "cliff_slab": {
+      "triangles": 21144,
+      "budget": [
+        8000,
+        22000
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          0.0,
+          0.0,
+          -40.0
+        ],
+        "max": [
+          60.0,
+          240.0,
+          40.0
+        ],
+        "size": [
+          60.0,
+          240.0,
+          80.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "base at meadow edge, centered along Z",
+      "origin_verified": true,
+      "material_names": [
+        "Cliff_Basalt",
+        "Fortress_Moss"
+      ],
+      "material_count": 2,
+      "primitives": 2,
+      "color_0_linear_ranges": {
+        "Cliff_Basalt": {
+          "r_ao": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 5796,
+      "quarry_normal_and_moss_maps_px": [
+        320,
+        320
+      ],
+      "masonry_patina_albedo_px": [
+        768,
+        512
+      ],
+      "embedded_map_dimensions_px": {
+        "Cliff_Basalt": {
+          "albedo": [
+            768,
+            512
+          ],
+          "normal": [
+            320,
+            320
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            320,
+            320
+          ],
+          "normal": [
+            320,
+            320
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Cliff_Basalt",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.0671,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 3936016,
+      "tiling": "Matching end cross sections at Z=-40 and +40 verified to 1 mm."
+    },
+    "aqueduct_arch": {
+      "triangles": 13140,
+      "budget": [
+        5000,
+        14000
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -4.5,
+          -18.0,
+          -18.0
+        ],
+        "max": [
+          4.5,
+          0.75,
+          18.0
+        ],
+        "size": [
+          9.0,
+          18.75,
+          36.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "deck center",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 3302,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.1169,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 17267652,
+      "ride_surface": "Deck Y=0 and both rail tops Y=0.75, checked at 561 points over 51 stations."
+    },
+    "gate_arch": {
+      "triangles": 10808,
+      "budget": [
+        4000,
+        11900
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -13.74,
+          0.0,
+          -2.5
+        ],
+        "max": [
+          13.74,
+          26.0,
+          2.5
+        ],
+        "size": [
+          27.48,
+          26.0,
+          5.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "ground center under arch",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 2716,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.1074,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 16940852,
+      "clear_width_m": 18.0
+    },
+    "bastion_ramp": {
+      "triangles": 6806,
+      "budget": [
+        1500,
+        7300
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -4.0,
+          0.0,
+          -18.0
+        ],
+        "max": [
+          4.0,
+          4.2,
+          -0.0
+        ],
+        "size": [
+          8.0,
+          4.2,
+          18.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "entry edge center",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0003,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 2814,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.0137,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 16536420,
+      "ride_surface": "Power curve 4.2*(distance/18)^1.84, verified at 219 points."
+    },
+    "fortress_wall_bay_b": {
+      "triangles": 16433,
+      "budget": [
+        4000,
+        19500
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -3.85428,
+          -2.8,
+          -24.0
+        ],
+        "max": [
+          10.59841,
+          14.0,
+          -0.0
+        ],
+        "size": [
+          14.45269,
+          16.8,
+          24.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "bottom meadow-side entry corner",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 4927,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.0547,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 17812940,
+      "colluvial_bank": {
+        "skirt_bottom_m": -2.8,
+        "samples": 192,
+        "crest_above_grade_range_m": [
+          1.615,
+          3.166
+        ],
+        "toe_from_wall_at_grade_range_m": [
+          1.809,
+          3.18
+        ],
+        "matching_modular_ends": true
+      },
+      "visible_meadow_facade": {
+        "lower_half": {
+          "growth_percent": 48.06,
+          "sculpted_percent": 28.31
+        },
+        "whole_facade": {
+          "growth_percent": 53.34,
+          "sculpted_percent": 15.25
+        }
+      },
+      "ride_surface": "Flat wall walk at Y=12.69 m, checked at 153 points; exact 24 m module length."
+    },
+    "fortress_wall_bay_c": {
+      "triangles": 19431,
+      "budget": [
+        4000,
+        19500
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -3.70758,
+          -2.8,
+          -24.0
+        ],
+        "max": [
+          10.66566,
+          14.0,
+          -0.0
+        ],
+        "size": [
+          14.37324,
+          16.8,
+          24.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "bottom meadow-side entry corner",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 5021,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.0179,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 18139260,
+      "colluvial_bank": {
+        "skirt_bottom_m": -2.8,
+        "samples": 192,
+        "crest_above_grade_range_m": [
+          1.22,
+          2.429
+        ],
+        "toe_from_wall_at_grade_range_m": [
+          1.809,
+          3.262
+        ],
+        "matching_modular_ends": true
+      },
+      "visible_meadow_facade": {
+        "lower_half": {
+          "growth_percent": 47.33,
+          "sculpted_percent": 23.2
+        },
+        "whole_facade": {
+          "growth_percent": 51.9,
+          "sculpted_percent": 12.58
+        }
+      },
+      "ride_surface": "Flat wall walk at Y=12.69 m, checked at 153 points; exact 24 m module length.",
+      "culvert": {
+        "back_x_m": 5.45,
+        "lining_and_clearance_rays": 1611,
+        "intersecting_vegetation_triangles": 0,
+        "maximum_sampled_lining_moss_mask": 0
+      },
+      "culvert_back_x_m": 5.45
+    },
+    "fortress_turret_large_b": {
+      "triangles": 19440,
+      "budget": [
+        5000,
+        20000
+      ],
+      "bounds_y_up_m": {
+        "min": [
+          -7.77978,
+          -2.8,
+          -8.01832
+        ],
+        "max": [
+          7.53986,
+          18.0,
+          7.77161
+        ],
+        "size": [
+          15.31965,
+          20.8,
+          15.78992
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "pivot_contract": "base center",
+      "origin_verified": true,
+      "material_names": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "material_count": 3,
+      "primitives": 3,
+      "color_0_linear_ranges": {
+        "Fortress_Stone": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        },
+        "Fortress_TrimLight": {
+          "r_ao": [
+            0.0,
+            1.0
+          ],
+          "g_block_face": [
+            0.0,
+            1.0
+          ],
+          "b_moss": [
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "moss_triangles": 6484,
+      "quarry_normal_and_moss_maps_px": [
+        2048,
+        2048
+      ],
+      "masonry_patina_albedo_px": [
+        2048,
+        2048
+      ],
+      "embedded_map_dimensions_px": {
+        "Fortress_Stone": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_TrimLight": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        },
+        "Fortress_Moss": {
+          "albedo": [
+            2048,
+            2048
+          ],
+          "normal": [
+            2048,
+            2048
+          ]
+        }
+      },
+      "embedded_albedo_and_tangent_normal": [
+        "Fortress_Stone",
+        "Fortress_TrimLight",
+        "Fortress_Moss"
+      ],
+      "wind": {
+        "clip_seconds": 8,
+        "attribute": "_WIND, tip leverage in metres",
+        "measured_tip_travel_m": 0.1731,
+        "stationary_roots_and_loop_verified": true
+      },
+      "bytes": 18210816,
+      "colluvial_bank": {
+        "skirt_bottom_m": -2.8,
+        "samples": 96,
+        "crest_above_grade_range_m": [
+          1.53,
+          3.159
+        ],
+        "toe_from_wall_at_grade_range_m": [
+          1.833,
+          3.394
+        ]
+      },
+      "visible_meadow_facade": {
+        "lower_half": {
+          "growth_percent": 55.41,
+          "sculpted_percent": 25.9
+        },
+        "whole_facade": {
+          "growth_percent": 55.8,
+          "sculpted_percent": 15.42
+        }
+      }
+    }
+  }
+}

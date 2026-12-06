@@ -1,0 +1,598 @@
+:root {
+  --hud-text: #ffffff;
+  --hud-shadow: #2e3b91;
+  --hud-track: rgba(255, 255, 255, 0.28);
+  --hud-lilac: #cdc6fa;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #2548e5;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font-family: Jost, 'Futura', 'Century Gothic', 'Avenir Next', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 500;
+  color: var(--hud-text);
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 0 var(--hud-shadow), 0 0 12px rgba(46, 59, 145, 0.55);
+  user-select: none;
+}
+
+#hud.hidden .hud-run { opacity: 0; }
+
+.hud-run { transition: opacity 0.3s; }
+
+.hud-clock {
+  position: absolute;
+  left: 40px;
+  bottom: 44px;
+  font-size: 26px;
+}
+
+.hud-split {
+  font-size: 15px;
+  margin-left: 12px;
+  opacity: 0;
+  transition: opacity 0.3s;
+  color: var(--hud-lilac);
+}
+.hud-split.show { opacity: 1; }
+
+.hud-flow {
+  position: absolute;
+  left: 40px;
+  bottom: 34px;
+  width: 120px;
+  height: 2px;
+  background: var(--hud-track);
+  box-shadow: 0 1px 0 var(--hud-shadow);
+}
+.hud-flow i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: var(--hud-text);
+}
+.hud-flow b {
+  position: absolute;
+  top: -3px;
+  width: 1px;
+  height: 8px;
+  background: var(--hud-text);
+  opacity: 0.6;
+}
+
+.hud-line {
+  position: absolute;
+  right: 40px;
+  bottom: 40px;
+  text-align: right;
+  font-size: 28px;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.hud-line.open { opacity: 1; }
+.hud-line small {
+  display: block;
+  font-size: 14px;
+  font-variant: small-caps;
+  letter-spacing: 0.12em;
+  opacity: 0.85;
+}
+
+.hud-callouts { position: absolute; inset: 0; }
+.hud-callout {
+  position: absolute;
+  font-size: 17px;
+  font-variant: small-caps;
+  text-transform: lowercase;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  animation: callout 0.9s ease-out forwards;
+}
+@keyframes callout {
+  0% { opacity: 0; transform: translate(-50%, -30%); }
+  15% { opacity: 1; transform: translate(-50%, -50%); }
+  75% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -85%); }
+}
+
+/* the one-line nudge: luminous white over a hairline, never a box */
+.hud-prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 44px;
+  transform: translateX(-50%);
+  font-size: 14px;
+  letter-spacing: 0.18em;
+  padding: 0 0 4px 0.18em;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 1px 0 var(--hud-shadow);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+.hud-prompt.show { opacity: 1; }
+
+/* ---------------------------------------------------------------- shared: key labels
+   Frameless: a key is a tracked uppercase label over a 1 px hairline (the same hairline + ink drop
+   the flow meter uses). Pad face buttons get a hair-thin ring so "A" on a pad never reads as the A key. */
+
+.kc {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 0 1px 2px;
+  margin-right: 5px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  color: var(--hud-text);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 1px 0 rgba(46, 59, 145, 0.75);
+}
+.kc:last-child { margin-right: 0; }
+.kc-p {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0 0 0 0.12em;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+  box-shadow: 0 1px 0 rgba(46, 59, 145, 0.6);
+  font-size: 10px;
+}
+.kc-t { color: var(--hud-lilac); border-bottom-color: rgba(205, 198, 250, 0.6); }
+.kc-plus { font-style: normal; font-size: 11px; opacity: 0.6; margin: 0 6px 0 1px; }
+
+/* ---------------------------------------------------------------- title: controls, frameless */
+
+.controls-card {
+  position: relative;
+  margin-top: 26px;
+  padding-top: 16px;
+  width: max-content;
+  max-width: calc(100vw - 12.4vw);
+  /* small print over sunlit grass: a touch more ink in the glow than the big type needs */
+  text-shadow: 0 1px 0 var(--hud-shadow), 0 0 2px rgba(46, 59, 145, 0.85), 0 0 12px rgba(46, 59, 145, 0.6);
+}
+/* the rule: a 1 px hairline, the same weight as the mode list's dash */
+.controls-card::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.4) 70%, rgba(255, 255, 255, 0));
+  box-shadow: 0 1px 0 rgba(46, 59, 145, 0.55);
+}
+.cc-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  font-variant: small-caps;
+  text-transform: lowercase;
+  opacity: 0.9;
+  margin-bottom: 8px;
+}
+.cc-head-p { color: var(--hud-lilac); opacity: 0.85; }
+.cc-row {
+  display: grid;
+  grid-template-columns: 96px 70px auto;
+  align-items: baseline;
+  column-gap: 10px;
+  padding: 4px 0;
+}
+.cc-k, .cc-p { display: flex; align-items: baseline; white-space: nowrap; }
+.cc-p .kc-p { align-self: center; }
+.cc-what {
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.cc-what small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  color: #e6e3ff;
+  margin-top: 1px;
+  /* the small print crosses the white citadel: a tight ink halo keeps it whole */
+  text-shadow: 0 1px 0 var(--hud-shadow), 0 0 2px rgba(46, 59, 145, 0.95), 0 0 6px rgba(46, 59, 145, 0.7);
+}
+.cc-util {
+  display: flex;
+  gap: 20px;
+  margin-top: 10px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  opacity: 0.88;
+}
+.cc-util span { display: inline-flex; align-items: baseline; gap: 4px; }
+
+/* ---------------------------------------------------------------- run start: quick-controls strip, frameless */
+
+.hud-keys {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+  font-size: 13px;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+  /* the strip rides over flower-lit grass: the clock's ink drop plus a tight halo */
+  text-shadow: 0 1px 0 var(--hud-shadow), 0 0 2px rgba(46, 59, 145, 0.85), 0 0 12px rgba(46, 59, 145, 0.55);
+  opacity: 0;
+  transform: translate(-50%, 6px);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.hud-keys.show { opacity: 1; transform: translate(-50%, 0); }
+.ks { display: inline-flex; align-items: baseline; gap: 6px; opacity: 0.9; transition: opacity 0.3s; }
+.ks > span { position: relative; padding-bottom: 2px; }
+/* a nudge ("hold w to pedal") lights its own key: full white, a hairline grows under the word */
+.ks.cue { opacity: 1; }
+.ks > span::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0.1em;
+  bottom: -1px;
+  height: 1px;
+  background: #fff;
+  box-shadow: 0 1px 0 var(--hud-shadow);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.35s ease;
+}
+.ks.cue > span { text-shadow: 0 1px 0 var(--hud-shadow), 0 0 2px rgba(46, 59, 145, 0.85), 0 0 10px rgba(255, 255, 255, 0.55); }
+.ks.cue > span::after { transform: scaleX(1); animation: ks-cue 1.6s ease-in-out infinite; }
+@keyframes ks-cue { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+
+/* ---------------------------------------------------------------- trick & line indicator, frameless
+   Same language as "125 / line ×2.0" and the flow meter: tracked uppercase, ink drop, 2 px hairlines. */
+
+.hud-trick {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+}
+.hud-trick > * { grid-area: 1 / 1; }
+.tk-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+.tk-pill.show { opacity: 1; transform: none; }
+.tk-chip {
+  position: relative;
+  display: inline-block;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  margin-right: -0.16em;
+  /* chained moves sit a shade softer, lilac-white, so the live one reads first */
+  color: #ddd8ff;
+}
+/* the move being thrown right now: crisp full white with a faint lift */
+.tk-chip.live {
+  color: #fff;
+  font-weight: 600;
+  text-shadow: 0 1px 0 var(--hud-shadow), 0 0 12px rgba(46, 59, 145, 0.55), 0 0 16px rgba(255, 255, 255, 0.35);
+}
+.tk-chip.lost { color: rgba(221, 216, 255, 0.55); text-decoration: line-through; text-decoration-thickness: 1px; }
+.tk-join { font-style: normal; font-size: 15px; opacity: 0.6; }
+/* drift / wall ride / grind / manual: a 2 px hairline under the label, read like the flow meter */
+.tk-bar {
+  position: absolute;
+  left: 0;
+  right: 0.16em;
+  bottom: -7px;
+  height: 2px;
+  background: var(--hud-track);
+  box-shadow: 0 1px 0 var(--hud-shadow);
+}
+.tk-bar > b { display: block; height: 100%; width: 0; background: #fff; transition: width 0.08s linear, background 0.25s; }
+/* committed: alpine meadow, emerald into gold */
+.tk-bar.s1 > b { background: linear-gradient(90deg, #7fe8b0, #ffe08a); box-shadow: 0 0 8px rgba(160, 240, 170, 0.6); }
+/* super whip ready: warm crimson-gold */
+.tk-bar.s2 > b { background: linear-gradient(90deg, #ffd36a, #ff7a4a 60%, #ff4d5e); box-shadow: 0 0 10px rgba(255, 130, 80, 0.75); }
+.tk-chip.s2 { color: #fff3dc; }
+/* a rail: the hairline is the balance. A notch at its centre marks the sweet spot and a luminous
+   pip rides the line: white in hand, warm gold locked in, crimson-amber as the bike goes. */
+.tk-chip.bal { min-width: 172px; text-align: center; }
+.tk-bal { --pip: #fff; --pip-glow: rgba(255, 255, 255, 0.7); --sweet: rgba(255, 255, 255, 0.72); }
+.tk-bal.lock { --pip: #ffe6a0; --pip-glow: rgba(255, 214, 120, 0.9); --sweet: rgba(255, 226, 150, 0.9); }
+.tk-bal.perfect { --pip: #ffd36a; --pip-glow: rgba(255, 190, 80, 1); --sweet: #ffd98a; }
+.tk-bal.edge { --pip: #ff6a4e; --pip-glow: rgba(255, 96, 70, 0.95); }
+/* the sweet spot: the middle 28% of the line a shade brighter, closed by two 6 px ticks */
+.tk-sweet {
+  position: absolute;
+  left: 36%;
+  right: 36%;
+  top: 0;
+  bottom: 0;
+  background: var(--sweet);
+  transition: background 0.3s ease, box-shadow 0.3s ease;
+}
+.tk-sweet::before, .tk-sweet::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  width: 1px;
+  height: 6px;
+  background: var(--sweet);
+  box-shadow: 0 1px 0 var(--hud-shadow);
+  transition: background 0.3s ease;
+}
+.tk-sweet::before { left: 0; }
+.tk-sweet::after { right: 0; }
+.tk-bal.lock .tk-sweet { box-shadow: 0 0 8px rgba(255, 214, 120, 0.55); }
+.tk-bal.perfect .tk-sweet { box-shadow: 0 0 12px rgba(255, 190, 80, 0.85); }
+.tk-pip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 12px;
+  margin: -6px 0 0 -1.5px;
+  border-radius: 1.5px;
+  background: var(--pip);
+  box-shadow: 0 1px 0 var(--hud-shadow), 0 0 2px rgba(46, 59, 145, 0.9), 0 0 9px var(--pip-glow), 0 0 18px var(--pip-glow);
+  transition: background 0.25s ease, box-shadow 0.25s ease;
+}
+.tk-bal.edge .tk-pip { animation: tk-edge 0.28s ease-in-out infinite; }
+@keyframes tk-edge { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+/* results: a tinted typographic flash over a thin underline, no fills */
+.tk-badge {
+  --tone: #fff;
+  --glow: rgba(255, 255, 255, 0.35);
+  display: inline-block;
+  padding-bottom: 3px;
+  margin-right: -0.2em;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--tone);
+  border-bottom: 1px solid var(--tone);
+  box-shadow: 0 1px 0 var(--hud-shadow);
+  text-shadow: 0 1px 0 var(--hud-shadow), 0 0 2px rgba(46, 59, 145, 0.9), 0 0 16px var(--glow);
+}
+/* after a chain, the grade breathes a little apart from the last move */
+.tk-chip + .tk-badge { margin-left: 8px; }
+.tk-badge.t-butter { --tone: #ffe39a; --glow: rgba(255, 220, 120, 0.7); }
+.tk-badge.t-clean { --tone: #bff5dc; --glow: rgba(150, 240, 200, 0.55); }
+.tk-badge.t-heavy { --tone: #e2e5ff; --glow: rgba(205, 210, 255, 0.5); }
+.tk-badge.t-slam, .tk-badge.t-bail { --tone: #ffaaa6; --glow: rgba(255, 120, 120, 0.6); }
+.tk-badge.t-sketchy { --tone: #ffc6aa; --glow: rgba(255, 160, 120, 0.55); }
+.tk-badge.t-boost { --tone: #ffdcb4; --glow: rgba(255, 200, 140, 0.6); }
+.tk-badge.t-super { --tone: #ffc27e; --glow: rgba(255, 120, 60, 0.85); font-weight: 700; }
+.tk-badge.t-crown { --tone: #dcd5ff; --glow: rgba(205, 198, 250, 0.75); }
+.tk-badge.t-lock { --tone: #ffe6a0; --glow: rgba(255, 214, 120, 0.7); }
+.tk-badge.t-perfect { --tone: #ffd36a; --glow: rgba(255, 180, 70, 0.9); font-weight: 700; }
+.tk-score { font-size: 17px; letter-spacing: 0.06em; }
+/* "line ×2.0" behind a 1 px hairline divider, the small-caps of the score corner */
+.tk-mult {
+  align-self: center;
+  font-size: 14px;
+  font-variant: small-caps;
+  letter-spacing: 0.12em;
+  padding-left: 11px;
+  border-left: 1px solid rgba(255, 255, 255, 0.55);
+  line-height: 1.1;
+  opacity: 0.85;
+}
+.pop { animation: tk-pop 0.3s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+@keyframes tk-pop {
+  0% { opacity: 0; transform: translateY(5px) scale(0.85); }
+  100% { opacity: 1; transform: none; }
+}
+/* the first couple of jumps: a whisper of what the air is for */
+.tk-hint {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  white-space: nowrap;
+}
+.tk-hint.show { opacity: 1; }
+.tk-hint .kc { margin-right: 0; }
+.tk-dot { align-self: center; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.6; margin: 0 5px; }
+.tk-dir { opacity: 0.75; font-size: 12px; color: var(--hud-lilac); }
+/* the first few rails: what the balance line wants, under it */
+.tk-rail { transform: translateY(40px); }
+
+/* ---------------------------------------------------------------- live controller, bottom-right
+   Xelu's CC0 Xbox Series X diagram as authored: white line art with the HUD's ink drop, no card.
+   Held buttons fill warm gold (their glyph turns ink); analog travel lights white with a lilac fill. */
+
+.hud-inputviz {
+  position: absolute;
+  right: 32px;
+  bottom: 120px;
+  opacity: 0;
+  transform: translateY(6px);
+  transform-origin: right bottom;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+.hud-inputviz.show { opacity: 1; transform: none; }
+.iv-pad {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 1px 0 var(--hud-shadow)) drop-shadow(0 0 4px rgba(46, 59, 145, 0.6));
+  --iv-line: rgba(255, 255, 255, 0.88);
+  --iv-gold: #ffd98a;
+  --iv-gold-glow: rgba(255, 200, 100, 0.85);
+  --iv-ink: var(--hud-shadow);
+}
+.iv-s { fill: none; stroke: var(--iv-line); transition: stroke 0.08s ease, fill 0.08s ease; }
+.iv-f { fill: var(--iv-line); transition: fill 0.08s ease; }
+
+/* buttons: the outline fills gold, the glyph or icon inside turns ink */
+.iv-btn.on .iv-ring { fill: var(--iv-gold); stroke: var(--iv-gold); filter: drop-shadow(0 0 4px var(--iv-gold-glow)); }
+.iv-btn.on .iv-s:not(.iv-ring) { stroke: var(--iv-ink); }
+.iv-btn.on .iv-f { fill: var(--iv-ink); }
+/* the guide button is all fill (ring and logo): it lights gold as a whole */
+.iv-guide.on .iv-f { fill: var(--iv-gold); filter: drop-shadow(0 0 4px var(--iv-gold-glow)); }
+
+/* bumpers: the band between its edges tints, the edges go gold */
+.iv-band { fill: transparent; transition: fill 0.08s ease; }
+.iv-bump.on .iv-band { fill: rgba(255, 217, 138, 0.55); }
+.iv-bump.on .iv-s { stroke: var(--iv-gold); }
+
+/* triggers: pressure fills the trigger from its base up, clipped to its own outline */
+.iv-tfill {
+  fill: #e4dfff;
+  opacity: 0.85;
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  transform: scaleY(0);
+}
+.iv-trig.live .iv-s { stroke: #fff; }
+
+/* sticks: the artwork travels with the stick; a faint copy marks where it rests */
+.iv-ghost { opacity: 0; transition: opacity 0.15s ease; }
+.iv-stick.live .iv-ghost { opacity: 0.28; }
+.iv-stick.live .iv-move .iv-s { stroke: #fff; }
+.iv-stick.live .iv-move { filter: drop-shadow(0 0 3px rgba(205, 198, 250, 0.9)); }
+.iv-stick.on .iv-move .iv-s { stroke: var(--iv-gold); }
+.iv-stick.on .iv-move .iv-f { fill: var(--iv-gold); }
+
+.hud-wipe {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+}
+.hud-wipe.go { animation: wipe 0.1s linear; }
+@keyframes wipe { 0% { opacity: 0.85; } 100% { opacity: 0; } }
+
+.screen {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  transition: opacity 0.5s;
+}
+.screen.off { opacity: 0; pointer-events: none; }
+
+.title-card {
+  position: absolute;
+  left: 6.2vw;
+  top: 13vh;
+}
+.title-card h1 {
+  margin: 0 0 26px;
+  font-weight: 500;
+  font-size: clamp(34px, 3.5vw, 68px);
+  line-height: 1.12;
+  letter-spacing: 0.24em;
+  text-shadow: 0 2px 0 rgba(30, 44, 150, 0.55), 0 0 28px rgba(30, 44, 150, 0.35);
+}
+.title-card h1 span { display: block; }
+.title-card h1 span + span { font-size: 0.62em; letter-spacing: 0.52em; opacity: 0.92; margin-top: 0.3em; }
+.modes { display: flex; flex-direction: column; gap: 6px; }
+.modes button {
+  all: unset;
+  cursor: pointer;
+  font-size: 17px;
+  letter-spacing: 0.14em;
+  font-variant: small-caps;
+  text-transform: lowercase;
+  opacity: 0.62;
+  padding: 2px 0;
+}
+.modes button.sel { opacity: 1; }
+.modes button.sel::before { content: '— '; }
+.title-hint { margin-top: 16px; font-size: 13px; opacity: 0.75; letter-spacing: 0.16em; }
+
+.results {
+  position: absolute;
+  left: 48px;
+  bottom: 52px;
+}
+.results h2 { margin: 0 0 8px; font-weight: 500; font-size: 30px; letter-spacing: 0.18em; }
+.results .row { font-size: 19px; margin: 4px 0; }
+.results .medal { color: var(--hud-lilac); }
+
+.loading {
+  position: absolute;
+  left: 48px;
+  bottom: 52px;
+  font-size: 14px;
+  letter-spacing: 0.2em;
+}
+
+.nogpu {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  text-align: center;
+  padding: 16px;
+}
+
+/* short screens: the list keeps its rows, drops the small print */
+@media (max-height: 820px) {
+  .hud-inputviz { bottom: 108px; transform: scale(0.7) translateY(6px); }
+  .hud-inputviz.show { transform: scale(0.7); }
+  .title-card { top: 9vh; }
+  .title-card h1 { margin-bottom: 18px; }
+  .controls-card { margin-top: 16px; padding-top: 12px; }
+  .cc-what small { display: none; }
+  .cc-row { padding: 3px 0; }
+}
+@media (max-width: 1100px) {
+  .hud-keys .ks:nth-child(n + 7) { display: none; }
+}
+
+@media (max-width: 640px) {
+  .hud-clock, .hud-flow, .title-card, .results, .loading { left: 16px; }
+  .hud-line { right: 16px; }
+  .title-card h1 { font-size: 30px; }
+  .controls-card { max-width: calc(100vw - 32px); }
+  .cc-row { grid-template-columns: 84px auto; }
+  .cc-p, .cc-head-p, .hud-keys, .hud-inputviz { display: none; }
+  .tk-chip, .tk-score { font-size: 14px; }
+  .tk-badge { font-size: 13px; }
+}

@@ -1,0 +1,158 @@
+{
+  "version": 2,
+  "about": "Real recorded CC0 samples. Every entry names its source and licence (see CREDITS.md). Paths are relative to this folder. A missing or undecodable file leaves that slot silent: there is no synthesized fallback. UI sounds do not go here: drop them into ui/ (see src/audio/SampleBank.ts).",
+  "samples": {
+    "bike/freehub": {
+      "files": [
+        "bike/freehub_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "yurkobb",
+      "source": "https://freesound.org/people/yurkobb/sounds/274481/",
+      "loop": true,
+      "baseRate": 53
+    },
+    "bike/chain": {
+      "files": [
+        "bike/chain_pedal_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "hisoul",
+      "source": "https://freesound.org/people/hisoul/sounds/442382/",
+      "loop": true
+    },
+    "bike/tireGrass": {
+      "files": [
+        "bike/tire_grass_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "SpliceSound",
+      "source": "https://freesound.org/people/SpliceSound/sounds/218301/",
+      "loop": true
+    },
+    "bike/tireStone": {
+      "files": [
+        "bike/tire_stone_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "hisoul",
+      "source": "https://freesound.org/people/hisoul/sounds/442375/",
+      "loop": true
+    },
+    "bike/skidDirt": {
+      "files": [
+        "bike/skid_dirt_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "mhad",
+      "source": "https://freesound.org/people/mhad/sounds/390798/",
+      "loop": true
+    },
+    "bike/skidStone": {
+      "files": [
+        "bike/skid_stone_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "gerfaut83",
+      "source": "https://freesound.org/people/gerfaut83/sounds/185346/",
+      "loop": true
+    },
+    "bike/grind": {
+      "files": [
+        "bike/grind_stone_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "Alexbuk",
+      "source": "https://freesound.org/people/Alexbuk/sounds/392050/",
+      "loop": true
+    },
+    "bike/landSoft": {
+      "files": [
+        "bike/landing_soft.ogg",
+        "bike/landing_soft_2.ogg",
+        "bike/landing_soft_3.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "hisoul",
+      "source": "https://freesound.org/people/hisoul/sounds/442379/"
+    },
+    "bike/landHard": {
+      "files": [
+        "bike/landing_hard.ogg",
+        "bike/landing_hard_2.ogg",
+        "bike/landing_hard_3.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "hisoul",
+      "source": "https://freesound.org/people/hisoul/sounds/442380/"
+    },
+    "bike/hop": {
+      "files": [
+        "bike/hop_pop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "hisoul",
+      "source": "https://freesound.org/people/hisoul/sounds/442379/"
+    },
+    "bike/bell": {
+      "files": [
+        "bike/bike_bell.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "Wikimedia Commons contributor",
+      "source": "https://commons.wikimedia.org/wiki/File:Bicycle-bell-1.wav"
+    },
+    "world/wind": {
+      "files": [
+        "world/wind_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "felix.blume",
+      "source": "https://freesound.org/people/felix.blume/sounds/160469/",
+      "loop": true
+    },
+    "world/cloth": {
+      "files": [
+        "world/cloth_flap_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "felix.blume",
+      "source": "https://freesound.org/people/felix.blume/sounds/154794/",
+      "loop": true
+    },
+    "world/birds": {
+      "files": [
+        "world/birds_ambience_loop.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "indieground",
+      "source": "https://freesound.org/people/indieground/sounds/223818/",
+      "loop": true
+    },
+    "world/bellGate": {
+      "files": [
+        "world/bell_gate.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "JarredGibb",
+      "source": "https://freesound.org/people/JarredGibb/sounds/219044/"
+    },
+    "world/bellDeep": {
+      "files": [
+        "world/bell_deep.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "tec_studio",
+      "source": "https://freesound.org/people/tec_studio/sounds/668646/"
+    },
+    "world/birdFlush": {
+      "files": [
+        "world/bird_flush.ogg",
+        "world/bird_flush_2.ogg"
+      ],
+      "license": "CC0-1.0",
+      "author": "Hope-Sounds",
+      "source": "https://freesound.org/people/Hope-Sounds/sounds/499570/"
+    }
+  }
+}

@@ -1,0 +1,200 @@
+{
+  "asset": "Citadel Downhill / Pass 6",
+  "units": "metres",
+  "blender": "5.3.0",
+  "glb_bytes": 20731012,
+  "sha256": "5902cd3099be758112b2eb9ef0080136a8ab09807ef46b64155406099a636af9",
+  "glb_vertices": 395441,
+  "triangles": 239985,
+  "triangles_delta_from_pass_5": 331,
+  "primitives": 3,
+  "materials": [
+    "Citadel_DarkRecess",
+    "Citadel_DomeCream",
+    "Citadel_Limestone"
+  ],
+  "bounds_three_y_up_m": {
+    "min": [
+      -314.5479,
+      0.0,
+      -203.3887
+    ],
+    "max": [
+      349.0737,
+      560.0,
+      138.4901
+    ],
+    "size": [
+      663.6216,
+      560.0,
+      341.8787
+    ]
+  },
+  "pivot_three_xyz_m": [
+    0,
+    0,
+    0
+  ],
+  "materials_nodes_and_embedded_textures_identical_to_pass_5": true,
+  "embedded_maps": {
+    "Citadel_DomeCream": {
+      "albedo": "CreamPanels_Albedo",
+      "normal": "CreamPanels_Normal"
+    },
+    "Citadel_Limestone": {
+      "albedo": "Alabaster_Albedo",
+      "normal": "Alabaster_Normal"
+    }
+  },
+  "unchanged_vertex_attributes_and_triangles_byte_identical_to_cut_pass_5": true,
+  "geometry_by_primitive": [
+    {
+      "mesh": "DarkRecess",
+      "vertices": 18295,
+      "triangles": 11101,
+      "pass_5_faces_preserved": 11035,
+      "pass_5_export_vertices_preserved": 18185,
+      "ao_linear_min": 0.238392,
+      "ao_linear_mean": 0.492213,
+      "ao_linear_median": 0.428687,
+      "ao_linear_max": 1.0
+    },
+    {
+      "mesh": "DomeCream",
+      "vertices": 3658,
+      "triangles": 4864,
+      "pass_5_faces_preserved": 4864,
+      "pass_5_export_vertices_preserved": 3658,
+      "ao_linear_min": 0.238392,
+      "ao_linear_mean": 0.630938,
+      "ao_linear_median": 0.610498,
+      "ao_linear_max": 1.0
+    },
+    {
+      "mesh": "Limestone",
+      "vertices": 373488,
+      "triangles": 224020,
+      "pass_5_faces_preserved": 215342,
+      "pass_5_export_vertices_preserved": 361170,
+      "ao_linear_min": 0.238392,
+      "ao_linear_mean": 0.530937,
+      "ao_linear_median": 0.462074,
+      "ao_linear_max": 1.0
+    }
+  ],
+  "sealed_interior_triangles_removed_inside_new_basilica_foundations": 3561,
+  "ao": {
+    "attribute": "COLOR_0",
+    "range_linear": [
+      0.2383916990920882,
+      1.0
+    ],
+    "mean_linear": 0.5300706129846057,
+    "median_linear": 0.46207370107576107,
+    "existing_values": "Pass 5 vertex values preserved",
+    "new_values": "Cycles AO, baked to active vertex colors",
+    "cycles_device": "NVIDIA GeForce RTX 4070 (OptiX)",
+    "ao_node_samples": 28,
+    "cycles_samples": 24,
+    "distances_m": [
+      6.5,
+      26
+    ],
+    "working_source_new_ao_corner_counts_and_linear_percentiles_0_10_50_90_100": {
+      "Keep \u2022 vaulted corbel crown Limestone": [
+        7336,
+        0.23839758336544037,
+        0.24228113889694214,
+        0.6583749651908875,
+        0.973445475101471,
+        1.0
+      ],
+      "Western belfry \u2022 ringed drum Limestone": [
+        6492,
+        0.23839758336544037,
+        0.23839758336544037,
+        0.6104957461357117,
+        0.9215819239616394,
+        1.0
+      ],
+      "Basilica \u2022 parish terrace Limestone": [
+        1846,
+        0.23839758336544037,
+        0.23839758336544037,
+        0.366252601146698,
+        0.9559735059738159,
+        1.0
+      ],
+      "Basilica \u2022 parish terrace DarkRecess": [
+        110,
+        0.23839758336544037,
+        0.23839758336544037,
+        0.4620974510908127,
+        0.5583406090736389,
+        0.6307573318481445
+      ],
+      "Street masonry \u2022 pier footings Limestone": [
+        1044,
+        0.23839758336544037,
+        0.23839758336544037,
+        0.25818291306495667,
+        0.6018398761749271,
+        1.0
+      ]
+    }
+  },
+  "review_camera": "Pass 5 perspective fit to frame_01, 24 degree azimuth, 3000 px focal length, 1100 x 950 crop of frame_01",
+  "review_sun_elevation_deg": 28.08,
+  "verification": {
+    "fresh_import": true,
+    "front": {
+      "facade_hit_three_xyz_m": [
+        85.0,
+        363.5,
+        -15.724
+      ],
+      "hit_face_normal_three": [
+        0.0017,
+        0.0674,
+        0.9977
+      ],
+      "spire_hit_blender_y_m": 120.655,
+      "clear_upper_aperture_rays": 248,
+      "nine_point_jamb_and_crown_survey_blender_y_m_by_order": [
+        15.64,
+        18.67,
+        25.19,
+        33.59,
+        41.99,
+        50.39,
+        58.79
+      ]
+    },
+    "finials": {
+      "tips_checked": 221,
+      "minimum_diameter_across_flats_m": 0.9599
+    },
+    "native_blend_export_contract_verified": true,
+    "other_crossings_surveyed": 8,
+    "palace_buttresses_surveyed": 16,
+    "bearing_contacts_on_final_mesh": {
+      "stair_piers": 32,
+      "palace_buttress_feet": 16,
+      "max_vertical_gap_m": 0.0
+    },
+    "radial_pocket_measurements": {
+      "Keep": {
+        "locations": 28,
+        "at_blender_elevation_m": 264.5,
+        "median_recess_m": 3.525,
+        "minimum_recess_m": 3.525
+      },
+      "Western": {
+        "locations": 14,
+        "at_blender_elevation_m": 314,
+        "median_recess_m": 2.001,
+        "minimum_recess_m": 2.001
+      }
+    }
+  }
+}

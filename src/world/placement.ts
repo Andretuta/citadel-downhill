@@ -1,0 +1,332 @@
+// Course data to kit-piece instances, colliders, rails, decks and shadow casters.
+// Shared by the Descent and the Endless generator.
+import { Course, makeRail } from './Course';
+import {
+  type Placement, type AssetId, type Collider, type ShadowCaster,
+  WALL_X, WALL_THICK, MERLON_H, CLIFF_X,
+} from './types';
+import { mulberry32, hash2 } from '../core/rng';
+import { CLIFF } from '../config/look';
+
+const H = (c: Course, x: number, z: number) => (c.placeHeight ? c.placeHeight(x, z) : c.heightAt(x, z));
+/** How far a watch turret stands proud of the wall face (m). */
+export const WATCH_OUT = 1.15;
+/** Length of the bay that turns the corner at a wall's uphill end (m). */
+export const RETURN_LEN = 14;
+/** How far a large turret's splayed foot reaches below its origin, less a working margin (m). */
+const TURRET_REACH = 1.9;
+/** Lowest meadow-side ground in rings round a footing (the terrace behind the face is ignored). */
+function meadowFloor(c: Course, x: number, z: number, r: number) {
+  let m = Infinity;
+  for (const q of [0.6, 1, 1.25]) for (let a = 0; a < 24; a++) {
+    const px = x + Math.cos((a / 24) * Math.PI * 2) * r * q, pz = z + Math.sin((a / 24) * Math.PI * 2) * r * q;
+    if (px > WALL_X + 0.5 && c.wallAt(pz)) continue;
+    m = Math.min(m, H(c, px, pz));
+  }
+  return m;
+}
+const CLIFF_TALL = CLIFF.heightScale, CLIFF_DEEP = CLIFF.depthScale;
+
+export function place(c: Course, asset: AssetId, x: number, y: number, z: number, o: Partial<Placement> = {}): Placement {
+  const p: Placement = {
+    asset, x, y, z, rotY: 0, sx: 1, sy: 1, sz: 1, shear: 0, castShadow: true, alabaster: false, ...o,
+  };
+  c.placements.push(p);
+  return p;
+}
+
+function boxCaster(cx: number, cz: number, hx: number, hz: number, rot: number, y0: number, y1: number): ShadowCaster {
+  const co = Math.cos(rot), si = Math.sin(rot);
+  const pts = [[-hx, hz], [hx, hz], [hx, -hz], [-hx, -hz]];
+  const poly: number[] = [];
+  for (const [lx, lz] of pts) poly.push(cx + lx * co + lz * si, cz - lx * si + lz * co);
+  return { poly: ensureCCW(poly), y0, y1 };
+}
+function cylCaster(cx: number, cz: number, r: number, y0: number, y1: number, n = 16): ShadowCaster {
+  const poly: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    poly.push(cx + Math.cos(a) * r, cz + Math.sin(a) * r);
+  }
+  return { poly: ensureCCW(poly), y0, y1 };
+}
+/** Orient so that the cross product (x,z) is positive (CCW in x-right / z-down plan). */
+function ensureCCW(p: number[]) {
+  let a = 0;
+  for (let i = 0; i < p.length; i += 2) {
+    const j = (i + 2) % p.length;
+    a += p[i] * p[j + 1] - p[j] * p[i + 1];
+  }
+  if (a < 0) {
+    const q: number[] = [];
+    for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]);
+    return q;
+  }
+  return p;
+}
+
+export function collider(c: Course, o: Partial<Collider> & { kind: 'cyl' | 'box'; x: number; z: number; y0: number; y1: number }): Collider {
+  const rot = (o as { rot?: number }).rot ?? 0;
+  const col: Collider = {
+    r: 0, halfX: 0, halfZ: 0, cos: Math.cos(rot), sin: Math.sin(rot), thread: false, name: '', ...o,
+  };
+  c.colliders.push(col);
+  return col;
+}
+
+/**
+ * Fortress retaining wall between zTop and zBot (zTop > zBot), with turrets, merlon rails,
+ * bench walkway and shadow casters. Bays follow the wall base by vertical shear. Returns the bays
+ * and turrets it stood, whose sediment banks the caller rasterises into the meadow (world/wallBank).
+ */
+export function buildWall(c: Course, zTop: number, zBot: number, opts: {
+  turretEvery?: number; seed?: number; alabaster?: boolean;
+  /** Turret period (bays) as a function of z: lets one stretch carry a denser large/small rhythm. */
+  rhythm?: (z: number) => number;
+  /**
+   * Close the wall's uphill end: a short bay turned ninety degrees, running from the corner turret
+   * back into the embankment. Without it the terrace the wall retains ends in a bare 12 m face of
+   * stretched terrain standing across the hillside.
+   */
+  returnWall?: boolean;
+  /** Slim watch turrets at every `watch(z)`-th bay joint that carries no large turret (default every joint). */
+  watch?: (z: number) => number;
+  /** A large turret closes the wall's downhill end (default). Off for spans that continue in the next call. */
+  endCap?: boolean;
+  /**
+   * Meadow-side ground lift at the wall face (m), where a wall head's grass shoulder buries the
+   * masonry (world/spline TrackSpine.wallLift). No turret is stood where it would be buried more
+   * than a couple of metres: the large-turret rhythm starts at the first bay that stands clear.
+   */
+  bury?: (z: number) => number;
+} = {}): Placement[] {
+  const base = c.wallBase;
+  const rnd = mulberry32(opts.seed ?? 7);
+  const pieces: Placement[] = [];
+  const bays = Math.max(1, Math.round((zTop - zBot) / 24));
+  // the rhythm keeps its phase from the span's top; a turret the head's shoulder would bury is
+  // simply left out (the bays downstream keep the spacing everything else is tuned to)
+  const buried = (z: number) => (opts.bury ? opts.bury(z) > 2.2 : false);
+  const BAYS: AssetId[] = ['wall', 'wallB', 'wallC'];
+  let lastBay = -1, largeCount = 0;
+  c.walls.push({ zTop, zBot: zTop - bays * 24 });
+  const turretZ: { z: number; r: number }[] = [];
+  if (opts.returnWall) {
+    // The hill uphill of the wall climbs to the terrace's height over RETURN_LEN metres from the
+    // wall line (see wallApproach), so the bay only has to turn the corner: it runs back from the
+    // corner turret and dies into the embankment. It stops a metre short of the main wall's face
+    // and stands a hand in front of its end, so no two faces are coplanar.
+    const y = base(zTop) - 0.2;
+    place(c, 'wallB', WALL_X + 1 + RETURN_LEN, y, zTop + 0.15, { rotY: Math.PI / 2, sz: RETURN_LEN / 24, alabaster: !!opts.alabaster });
+    const cx = WALL_X + 1 + RETURN_LEN / 2;
+    collider(c, { kind: 'box', x: cx, z: zTop - 2.85, halfX: RETURN_LEN / 2, halfZ: 3.1, y0: y - 2, y1: y + MERLON_H, thread: false, name: 'wall' });
+    c.casters.push(boxCaster(cx, zTop - 2.85, RETURN_LEN / 2, 3, 0, y - 2, y + MERLON_H - 1));
+  }
+  for (let i = 0; i < bays; i++) {
+    const z0 = zTop - i * 24, z1 = z0 - 24;
+    const y0 = base(z0), y1 = base(z1);
+    const shear = (y1 - y0) / 24; // dy per metre of local -Z
+    // three authored bays, shuffled by world position and never the same one twice running
+    let pick = Math.floor(hash2(Math.round(z0 / 24), 11, 5) * 3);
+    if (pick === lastBay) pick = (pick + 1 + Math.floor(hash2(Math.round(z0 / 24), 29, 5) * 2)) % 3;
+    // no culvert behind a bastion: the drain bay gives way to whichever plain bay did not run last
+    if (pick === 2 && c.culvertFree.some(([a, b]) => z1 < a && z0 > b)) pick = lastBay === 0 ? 1 : 0;
+    lastBay = pick;
+    pieces.push(place(c, BAYS[pick], WALL_X, y0, z0, { shear, alabaster: !!opts.alabaster }));
+    const every = Math.max(2, Math.round(opts.rhythm ? opts.rhythm(z0) : opts.turretEvery ?? 7));
+    const smallAt = every % 2 ? Math.floor(every / 2) + 1 : every / 2;
+    const stride = Math.max(1, Math.round(opts.watch ? opts.watch(z0) : 1));
+    const joint = Math.round(-z0 / 24);
+    for (let q = 0; q < 4; q++) {
+      const za = z0 - q * 6, zb = za - 6;
+      const top = Math.max(base(za), base(zb)) + MERLON_H;
+      c.casters.push(boxCaster(WALL_X + WALL_THICK / 2, (za + zb) / 2, WALL_THICK / 2, 3.05, 0, Math.min(base(za), base(zb)) - 2, top));
+    }
+    const last = i === bays - 1 && opts.endCap !== false && !buried(z1);
+    if (buried(z0) && !last) continue;
+    if (i % every === 0 || last) {
+      // a large machicolated turret: no two the same girth or height
+      const zt = last && i % every !== 0 ? z1 : z0;
+      const girth = 1.12 + hash2(Math.round(-zt), 3, 41) * 0.12, tall = 1.1 + hash2(Math.round(-zt), 7, 41) * 0.12;
+      // seated on the meadow it stands in: on a steep chute the downhill side of its footing falls
+      // away faster than the wall's base line, so the drum settles until its splayed foot (reaching
+      // TURRET_REACH below its origin) meets the lowest ground round it
+      const yb = Math.min(base(zt) - 0.2, meadowFloor(c, WALL_X - 1.0, zt, 6.2 * girth) + TURRET_REACH);
+      pieces.push(place(c, largeCount++ % 2 ? 'turretLB' : 'turretL', WALL_X - 1.0, yb, zt, { rotY: rnd() * Math.PI * 2, sx: girth, sz: girth, sy: tall, alabaster: !!opts.alabaster }));
+      collider(c, { kind: 'cyl', x: WALL_X - 1.0, z: zt, r: 4.5 * girth, y0: yb - 2, y1: yb + 18 * tall, thread: true, name: 'turret' });
+      c.casters.push(cylCaster(WALL_X - 1.0, zt, 4.5 * girth, yb - 2, yb + 18 * tall));
+      turretZ.push({ z: zt, r: 5.2 * girth });
+    } else if (joint % stride === 0) {
+      // A slim watch turret engaged in the wall, its crown level with the merlons. It stands only
+      // WATCH_OUT proud of the face, so the merlon rail runs on over its crown and a wall-ride
+      // swells out round it (sim/step) instead of ending: the rampart reads as large, small,
+      // small, small, large without costing the wall line its length. The middle one is stouter.
+      const yb = base(z0) - 0.2;
+      const s = (i % every === smallAt ? 0.84 : 0.6) + hash2(joint, 5, 43) * 0.1;
+      const r = 2.4 * s, cx = WALL_X + r - WATCH_OUT;
+      pieces.push(place(c, 'turretS', cx, yb, z0, { rotY: rnd() * Math.PI * 2, sx: s, sz: s, alabaster: !!opts.alabaster }));
+      collider(c, { kind: 'cyl', x: cx, z: z0, r, y0: yb - 2, y1: yb + 14, thread: false, name: 'watch' });
+      c.casters.push(cylCaster(cx, z0, r, yb - 2, yb + 14));
+    }
+  }
+  // Merlon-line rails broken at turrets.
+  const zEnd = zTop - bays * 24;
+  const cuts = turretZ.sort((a, b) => b.z - a.z);
+  let segStart = zTop;
+  const segs: [number, number][] = [];
+  for (const t of cuts) {
+    if (t.z + t.r < segStart - 4) segs.push([segStart, t.z + t.r]);
+    segStart = Math.min(segStart, t.z - t.r);
+  }
+  if (segStart - 4 > zEnd) segs.push([segStart, zEnd]);
+  for (const [a, b] of segs) {
+    const pts: number[] = [];
+    const n = Math.max(2, Math.ceil((a - b) / 6) + 1);
+    for (let k = 0; k < n; k++) {
+      const z = a + ((b - a) * k) / (n - 1);
+      pts.push(WALL_X + 0.55, base(z) + MERLON_H, z);
+    }
+    c.rails.push(makeRail(c.rails.length, 'Rampart', pts, true));
+  }
+  return pieces;
+}
+
+/**
+ * The escarpment: planar-fractured monoliths standing 14–22 m uphill of the wall's back face, their
+ * feet buried in the grass terrace. Pieces overlap, alternate, wander in depth, yaw and scale, and
+ * every third slot pushes a buttress forward so the face never reads as a flat tiled wall.
+ * Slots sit on an absolute z grid and draw their randomness from the slot index, so the Descent
+ * (one call) and the Endless stream (80 m chunks) lay down the same cliff.
+ */
+const CLIFF_STEP = 58;
+/** Where the cliff foot runs at z, and the yaw that turns a piece's face square to that line. */
+export type CliffLine = (z: number) => { x: number; yaw: number };
+const STRAIGHT: CliffLine = () => ({ x: CLIFF_X, yaw: 0 });
+export function buildCliff(c: Course, zTop: number, zBot: number, seed = 3, line: CliffLine = STRAIGHT) {
+  void seed;
+  const slope = (z: number) => (c.wallBase(z - 12) - c.wallBase(z + 12)) / 24; // dy per metre of -Z
+  for (let k = Math.ceil(-zTop / CLIFF_STEP); -k * CLIFF_STEP > zBot; k++) {
+    const zc = -k * CLIFF_STEP;
+    const r = (n: number) => hash2(k, n, 77);
+    const main: AssetId = (k + Math.floor(r(1) * 1.3)) % 2 ? 'cliffB' : 'cliffA';
+    const z = zc + (r(3) - 0.5) * 14;
+    const L = line(z);
+    const x = L.x + (r(2) - 0.5) * 8;
+    // a turned piece is longer along the valley than its slot: widen it so the face stays closed
+    const turn = 1 / Math.max(0.6, Math.cos(L.yaw));
+    place(c, main, x, H(c, x + 3, z) - 4.5, z, {
+      castShadow: false, rotY: L.yaw + (r(4) - 0.5) * 0.3, shear: slope(z),
+      sx: (0.95 + r(5) * 0.3) * CLIFF_DEEP, sy: (1.0 + r(6) * 0.32) * CLIFF_TALL, sz: (0.94 + r(7) * 0.26) * turn,
+    });
+    if (k % 3 === 1) {
+      const bz = zc - CLIFF_STEP * 0.5 + (r(9) - 0.5) * 18;
+      const B = line(bz);
+      const bx = B.x - 2.5 + (r(8) - 0.5) * 5;
+      place(c, 'cliffButtress', bx, H(c, bx + 3, bz) - 4.5, bz, {
+        castShadow: false, rotY: B.yaw + (r(10) - 0.5) * 0.7, shear: slope(bz),
+        sx: 0.9 + r(11) * 0.35, sy: (0.85 + r(12) * 0.5) * CLIFF_TALL, sz: 0.9 + r(13) * 0.3,
+      });
+    }
+  }
+}
+
+/** Pillar centres of a gate (local x = +-11.37 * scale), turned by rotY. */
+export function gatePillars(x: number, z: number, scale: number, rotY: number): [number, number][] {
+  const co = Math.cos(rotY), si = Math.sin(rotY);
+  return [-1, 1].map((side) => [x + side * 11.37 * scale * co, z - side * 11.37 * scale * si] as [number, number]);
+}
+
+/**
+ * Triumphal gate. `rotY` turns it square to the line through it (modules: the spine's heading);
+ * `y` is its seated base (modules.seatGate grades both footings to it first).
+ */
+export function buildGate(c: Course, x: number, z: number, index: number, chain: number, o: { scale?: number; finish?: boolean; name?: string; alabaster?: boolean; rotY?: number; y?: number } = {}) {
+  const s = o.scale ?? 1;
+  const rot = o.rotY ?? 0;
+  const y = o.y ?? H(c, x, z) - 0.25;
+  place(c, 'gate', x, y, z, { sx: s, sy: s, sz: s, rotY: rot, alabaster: !!o.alabaster });
+  c.gates.push({ x, y, z, halfW: 9 * s, index, chain, finish: !!o.finish, name: o.name ?? 'Gate' });
+  for (const [px, pz] of gatePillars(x, z, s, rot)) {
+    collider(c, { kind: 'box', x: px, z: pz, halfX: 2.37 * s, halfZ: 2.5 * s, y0: y - 1, y1: y + 26 * s, thread: true, name: 'gate', rot } as Parameters<typeof collider>[1]);
+    c.casters.push(boxCaster(px, pz, 2.37 * s, 2.5 * s, rot, y - 1, y + 26 * s));
+  }
+  c.casters.push(boxCaster(x, z, 13.7 * s, 2.5 * s, rot, y + 19 * s, y + 26 * s));
+}
+
+/**
+ * Bastion ramp: pivot at entry edge, rising along local -Z (rotY turns toward -X). `slope` is the
+ * grade it is seated on (dy per metre of local -Z): the wedge is sheared to lie on the hillside
+ * and its deck follows, so its whole sole meets the ground.
+ */
+export function buildRamp(c: Course, x: number, z: number, rotY: number, o: { sx?: number; y?: number; name?: string; slope?: number; apron?: number } = {}) {
+  const sx = o.sx ?? 1;
+  const y = o.y ?? H(c, x, z) - 0.05;
+  const slope = o.slope ?? 0;
+  place(c, 'ramp', x, y, z, { rotY, sx, shear: slope });
+  const co = Math.cos(rotY), si = Math.sin(rotY);
+  c.decks.push({ kind: 'ramp', x, z, rotY, cos: co, sin: si, halfW: 4 * sx, len: 18, y0: y, slope, rampH: 4.2, rampExp: 1.84, apron: o.apron, name: o.name ?? 'Bastion' });
+  const fx = -si, fz = -co;
+  c.casters.push(boxCaster(x + fx * 12, z + fz * 12, 4 * sx, 6, rotY, y + slope * 12 - 0.5, y + slope * 12 + 3.2));
+  // grass mask is cleared by paintMap via the deck footprint
+}
+
+/**
+ * Aqueduct spans. `spans` are [zStart, zEnd] pairs (zStart > zEnd) along x; deck height from deckY(z).
+ * Consecutive spans merge into one parapet rail pair; gaps break the rails.
+ */
+export function buildAqueduct(c: Course, x: number, spans: [number, number][], deckY: (z: number) => number, name: string, o: { alabaster?: boolean; threadPiers?: boolean } = {}) {
+  let railL: number[] = [], railR: number[] = [];
+  let lastEnd = Infinity;
+  const flush = () => {
+    if (railL.length >= 6) {
+      c.rails.push(makeRail(c.rails.length, name, railL));
+      c.rails.push(makeRail(c.rails.length, name, railR));
+    }
+    railL = []; railR = [];
+  };
+  for (const [za, zb] of spans) {
+    if (Math.abs(za - lastEnd) > 0.5) flush();
+    const len = za - zb;
+    const zc = (za + zb) / 2;
+    const ya = deckY(za), yb = deckY(zb), yc = (ya + yb) / 2;
+    const slope = (yb - ya) / len; // dy per metre of -Z
+    place(c, 'aqueduct', x, yc, zc, { sz: len / 36, shear: slope, alabaster: !!o.alabaster });
+    c.decks.push({ kind: 'box', x, z: zc, rotY: 0, cos: 1, sin: 0, halfW: 4.5, len: len / 2, y0: yc, slope, rampH: 0, rampExp: 1, name });
+    c.casters.push(boxCaster(x, zc, 4.5, len / 2, 0, yc - 2.2, yc + 0.75));
+    for (const pz of [za - 1.6, zb + 1.6]) {
+      const py = deckY(pz);
+      collider(c, { kind: 'box', x, z: pz, halfX: 4.5, halfZ: 1.6, y0: py - 40, y1: py - 2.0, thread: o.threadPiers ?? true, name: 'pier' });
+      c.casters.push(boxCaster(x, pz, 4.2, 1.6, 0, py - 40, py - 2));
+    }
+    for (const [arr, side] of [[railL, -1], [railR, 1]] as const) {
+      if (arr.length === 0) arr.push(x + side * 4.1, ya + 0.75, za - 0.3);
+      arr.push(x + side * 4.1, yb + 0.75, zb + 0.3);
+    }
+    lastEnd = zb;
+  }
+  flush();
+}
+
+/** Low ruined parapet (procedural stone) that doubles as a rail. */
+export function buildParapet(c: Course, x: number, zTop: number, zBot: number, name: string) {
+  const pts: number[] = [];
+  const n = Math.ceil((zTop - zBot) / 3) + 1;
+  for (let k = 0; k < n; k++) {
+    const z = zTop + ((zBot - zTop) * k) / (n - 1);
+    pts.push(x, H(c, x, z) + 0.75, z);
+  }
+  c.rails.push(makeRail(c.rails.length, name, pts));
+  const zc = (zTop + zBot) / 2;
+  const ya = H(c, x, zTop), yb = H(c, x, zBot);
+  place(c, 'parapet', x, (ya + yb) / 2, zc, { sz: zTop - zBot, shear: (yb - ya) / (zTop - zBot) });
+}
+
+/** Wind rings along a ballistic arc from a lip. */
+export function arcRings(c: Course, x: number, z: number, y: number, speed: number, angle: number, times: number[], chain: number, startIndex = 0) {
+  const vy = speed * Math.sin(angle), vz = speed * Math.cos(angle);
+  times.forEach((t, i) => {
+    const g = 14;
+    const yy = y + vy * t - 0.5 * g * t * t + 0.95;
+    c.rings.push({ x, y: yy, z: z - vz * t, r: 2.5, index: startIndex + i, chain });
+  });
+}

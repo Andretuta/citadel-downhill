@@ -1,0 +1,281 @@
+{
+  "units": "metres",
+  "axes": "Three.js / glTF +Y up, valley at -X",
+  "review": {
+    "geometry": "fresh imports of the shipping GLBs",
+    "renderer": "Cycles / OptiX",
+    "sun_toward_world_y_up": [
+      0.6,
+      0.66,
+      0.45
+    ]
+  },
+  "assets": {
+    "cliff_monolith_a": {
+      "sculpt": {
+        "source_triangles": 129000,
+        "major_interlocking_columns": 8,
+        "cut_fault_chimneys": 3,
+        "bake_device": [
+          "NVIDIA GeForce RTX 4070"
+        ]
+      },
+      "triangles": 17090,
+      "vertices": 18502,
+      "bounds_y_up_m": {
+        "min": [
+          0.0,
+          -15.0,
+          -45.0
+        ],
+        "max": [
+          75.0,
+          260.0,
+          45.0
+        ],
+        "size": [
+          75.0,
+          275.0,
+          90.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "material": "Cliff_Basalt",
+      "maps": {
+        "albedo_cavity": {
+          "resolution_px": [
+            2048,
+            2048
+          ],
+          "embedded_png_bytes": 3539756
+        },
+        "tangent_normal": {
+          "resolution_px": [
+            2048,
+            2048
+          ],
+          "embedded_png_bytes": 5706253
+        }
+      },
+      "color_0_linear_ranges": {
+        "r_ambient_occlusion": [
+          0.00055,
+          1.0
+        ],
+        "g_signed_curvature": [
+          0.0,
+          1.0
+        ],
+        "b_upward_ledge": [
+          0.0,
+          1.0
+        ]
+      },
+      "uv_triangle_coverage_percent": 45.07,
+      "overlapping_uv_triangles": 0,
+      "sampled_valley_face_recesses": [
+        {
+          "depth_behind_both_rims_m": 30.58,
+          "height_m": 212.0,
+          "along_wall_Z_m": 1.4
+        },
+        {
+          "depth_behind_both_rims_m": 22.35,
+          "height_m": 112.0,
+          "along_wall_Z_m": -18.6
+        },
+        {
+          "depth_behind_both_rims_m": 21.34,
+          "height_m": 52.0,
+          "along_wall_Z_m": 23.4
+        }
+      ],
+      "bytes": 10386848,
+      "export_validation": {
+        "sha256": "493b79c4cc54f3f169138de1470489f5634ec4eb8e1079a63b04d25dd48dcd09",
+        "three_js_loader_version": "0.187.0",
+        "three_js_Box3_matches_bounds": true,
+        "khronos_gltf_errors": 0,
+        "khronos_gltf_warnings": 0
+      }
+    },
+    "cliff_monolith_b": {
+      "sculpt": {
+        "source_triangles": 136997,
+        "major_interlocking_columns": 9,
+        "cut_fault_chimneys": 3,
+        "bake_device": [
+          "NVIDIA GeForce RTX 4070"
+        ]
+      },
+      "triangles": 18796,
+      "vertices": 17299,
+      "bounds_y_up_m": {
+        "min": [
+          0.0,
+          -15.0,
+          -50.0
+        ],
+        "max": [
+          85.0,
+          280.0,
+          50.0
+        ],
+        "size": [
+          85.0,
+          295.0,
+          100.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "material": "Cliff_Basalt",
+      "maps": {
+        "albedo_cavity": {
+          "resolution_px": [
+            2048,
+            2048
+          ],
+          "embedded_png_bytes": 3820733
+        },
+        "tangent_normal": {
+          "resolution_px": [
+            2048,
+            2048
+          ],
+          "embedded_png_bytes": 6201648
+        }
+      },
+      "color_0_linear_ranges": {
+        "r_ambient_occlusion": [
+          0.00182,
+          1.0
+        ],
+        "g_signed_curvature": [
+          0.0,
+          1.0
+        ],
+        "b_upward_ledge": [
+          0.0,
+          1.0
+        ]
+      },
+      "uv_triangle_coverage_percent": 52.97,
+      "overlapping_uv_triangles": 0,
+      "sampled_valley_face_recesses": [
+        {
+          "depth_behind_both_rims_m": 35.34,
+          "height_m": 157.0,
+          "along_wall_Z_m": 18.0
+        },
+        {
+          "depth_behind_both_rims_m": 30.38,
+          "height_m": 92.0,
+          "along_wall_Z_m": -12.0
+        }
+      ],
+      "bytes": 11106104,
+      "export_validation": {
+        "sha256": "b7851171be54ee8f13eafa85b5ca9b4a313cecb14eab1d0c270fe42ece29e829",
+        "three_js_loader_version": "0.187.0",
+        "three_js_Box3_matches_bounds": true,
+        "khronos_gltf_errors": 0,
+        "khronos_gltf_warnings": 0
+      }
+    },
+    "cliff_buttress": {
+      "sculpt": {
+        "source_triangles": 104999,
+        "major_interlocking_columns": 7,
+        "cut_fault_chimneys": 2,
+        "bake_device": [
+          "NVIDIA GeForce RTX 4070"
+        ]
+      },
+      "triangles": 14895,
+      "vertices": 13865,
+      "bounds_y_up_m": {
+        "min": [
+          0.0,
+          -15.0,
+          -27.5
+        ],
+        "max": [
+          45.0,
+          160.0,
+          27.5
+        ],
+        "size": [
+          45.0,
+          175.0,
+          55.0
+        ]
+      },
+      "pivot_y_up_m": [
+        0,
+        0,
+        0
+      ],
+      "material": "Cliff_Basalt",
+      "maps": {
+        "albedo_cavity": {
+          "resolution_px": [
+            2048,
+            2048
+          ],
+          "embedded_png_bytes": 3369230
+        },
+        "tangent_normal": {
+          "resolution_px": [
+            2048,
+            2048
+          ],
+          "embedded_png_bytes": 5598770
+        }
+      },
+      "color_0_linear_ranges": {
+        "r_ambient_occlusion": [
+          0.00319,
+          1.0
+        ],
+        "g_signed_curvature": [
+          0.0,
+          1.0
+        ],
+        "b_upward_ledge": [
+          0.0,
+          1.0
+        ]
+      },
+      "uv_triangle_coverage_percent": 54.25,
+      "overlapping_uv_triangles": 0,
+      "sampled_valley_face_recesses": [
+        {
+          "depth_behind_both_rims_m": 16.15,
+          "height_m": 27.0,
+          "along_wall_Z_m": 3.3
+        },
+        {
+          "depth_behind_both_rims_m": 12.65,
+          "height_m": 77.0,
+          "along_wall_Z_m": -8.7
+        }
+      ],
+      "bytes": 9835992,
+      "export_validation": {
+        "sha256": "8d9a8452459cd459808a9cc5f4e1816d0e52ed243da39683485f2ce9bab18a7f",
+        "three_js_loader_version": "0.187.0",
+        "three_js_Box3_matches_bounds": true,
+        "khronos_gltf_errors": 0,
+        "khronos_gltf_warnings": 0
+      }
+    }
+  }
+}

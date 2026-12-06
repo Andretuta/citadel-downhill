@@ -1,0 +1,1500 @@
+// step(state, input, world, dt): the deterministic 120 Hz riding simulation (GAME_DESIGN §2.3–2.5).
+import {
+  PHYS, LANDING, GRIND, WALL, BAIL, FLOW, SCORE, GATES, TRICK, DRIFT,
+} from '../config/tuning';
+import type { EventBus } from '../core/events';
+import { clamp, dampRate, invLerp, lerp, smoothstep, wrapAngle } from '../core/math';
+import type { Course, GroundHit, RailHit, CollideHit } from '../world/Course';
+import { WALL_X, MERLON_H } from '../world/types';
+import { WATCH_OUT } from '../world/placement';
+import { grindLock, type InputFrame, type RiderState } from './RiderState';
+import { addFlow, bankLine, lineAction, lineTick, loseLine, updateLine } from './flow';
+import { predictArc, newPrediction, type Prediction } from './trajectory';
+import { trickInput, updateTrick, landTricks, updateManual, resetTricks } from './tricks';
+
+export type GameMode = 'timeAttack' | 'flowScore' | 'endless';
+
+export interface SimContext {
+  course: Course;
+  ev: EventBus;
+  mode: GameMode;
+  pure: boolean;
+  /** Scratch, reused every tick. */
+  pred: Prediction;
+}
+
+export const createSimContext = (course: Course, ev: EventBus, mode: GameMode): SimContext => ({
+  course, ev, mode, pure: false, pred: newPrediction(),
+});
+
+const G = PHYS.G;
+const hit: GroundHit = { h: 0, nx: 0, ny: 1, nz: 0, stone: false, deck: null, walkway: false };
+const hit2: GroundHit = { h: 0, nx: 0, ny: 1, nz: 0, stone: false, deck: null, walkway: false };
+const rh: RailHit = { rail: null!, seg: 0, s: 0, dist: 0, px: 0, py: 0, pz: 0, tx: 0, ty: 0, tz: 0 };
+const ch: CollideHit = { hit: false, nx: 0, nz: 0, depth: 0, collider: null, wall: false };
+const threadCooldown = new Map<object, number>();
+
+const fwdX = (h: number) => -Math.sin(h);
+const fwdZ = (h: number) => -Math.cos(h);
+
+/** Flow thins the air: the fraction of aero drag left at this tier. */
+const flowDraft = (s: RiderState) => 1 - PHYS.flowDraft * s.tier;
+
+/** Piecewise-linear lookup over sorted [x, y] pairs, clamped at both ends. */
+function profile(p: readonly (readonly [number, number])[], x: number) {
+  if (x <= p[0][0]) return p[0][1];
+  for (let i = 1; i < p.length; i++) {
+    if (x <= p[i][0]) return lerp(p[i - 1][1], p[i][1], (x - p[i - 1][0]) / (p[i][0] - p[i - 1][0]));
+  }
+  return p[p.length - 1][1];
+}
+
+/** Where each postern bay (asset `wallC`) starts along the wall, per course (rebuilt when its kit changes). */
+const posterns = new WeakMap<Course, { version: number; z: number[] }>();
+function posternBays(course: Course) {
+  let k = posterns.get(course);
+  if (!k || k.version !== course.version) {
+    k = { version: course.version, z: [] };
+    for (const p of course.placements) if (p.asset === 'wallC' && p.rotY === 0) k.z.push(p.z);
+    posterns.set(course, k);
+  }
+  return k.z;
+}
+
+/**
+ * The wall's foot as it is built: 24 m bays, each sheared straight between the spine's heights at
+ * its two ends, so over a change of grade the masonry's own courses sit a little off the spine.
+ */
+function wallFoot(course: Course, z: number) {
+  for (const w of course.walls) {
+    if (z > w.zTop || z < w.zBot) continue;
+    const i = Math.min(Math.floor((w.zTop - z) / 24), Math.round((w.zTop - w.zBot) / 24) - 1);
+    const z0 = w.zTop - i * 24;
+    return lerp(course.wallBase(z0), course.wallBase(z0 - 24), (z0 - z) / 24);
+  }
+  return course.wallBase(z);
+}
+
+/**
+ * World X of the masonry a tyre meets `h` metres above the wall's foot at `z`: the kit's own face
+ * (battered plinth, plumb curtain, cornice and merlons) and the dressed surround of bay C's postern.
+ */
+function wallStoneX(course: Course, z: number, h: number) {
+  let off = profile(WALL.faceProfile, h);
+  if (h < WALL.doorTop + WALL.doorEase && off > WALL.doorFace) {
+    const lead = WALL.doorEase * 2;
+    for (const z0 of posternBays(course)) {
+      const d = z0 - z; // metres down the bay
+      if (d < WALL.doorZ0 - lead || d > WALL.doorZ1 + lead) continue;
+      const k = smoothstep(WALL.doorZ0 - lead, WALL.doorZ0, d) * (1 - smoothstep(WALL.doorZ1, WALL.doorZ1 + lead, d))
+        * (1 - smoothstep(WALL.doorTop, WALL.doorTop + WALL.doorEase, h));
+      off -= (off - WALL.doorFace) * k;
+    }
+  }
+  return WALL_X + off;
+}
+
+/** The player is flying a rotation (spin or flip) that has not come round yet. */
+const rotating = (s: RiderState) => s.trick.yaw !== s.trick.yawGoal || s.trick.pitch !== s.trick.pitchGoal;
+
+function speedCap(s: RiderState) {
+  return Math.min(PHYS.softCapMax + (s.capBoostT > 0 ? GATES.capRaise : 0), PHYS.softCapBase + PHYS.softCapPerTier * s.tier + (s.capBoostT > 0 ? GATES.capRaise : 0));
+}
+
+// ---------------------------------------------------------------- entry point
+export function step(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
+  const ev = ctx.ev;
+  s.t += dt;
+  ev.now = s.t;
+  if (!s.started && (inp.steer !== 0 || inp.up > 0 || inp.heavy > 0 || inp.light || s.speed > 0.5)) s.started = true;
+  if (s.started && !s.finished) s.runTime += dt;
+
+  // Heavy: tuck engage / release, charge timer, release timer
+  const heavy = inp.heavy > 0.5;
+  const wasHeavy = s.heavyHeld > 0;
+  if (heavy) s.heavyHeld += dt;
+  // a Space preload on the ground compresses the rider into the bike just like Shift
+  const crouch = heavy || (s.mode === 'ground' && s.preloadArmed && inp.light);
+  s.tuck = crouch ? Math.min(1, s.tuck + dt / PHYS.tuckEngage) : Math.max(0, s.tuck - dt / PHYS.tuckRelease);
+  const heavyReleased = wasHeavy && !heavy;
+  const chargeHeld = s.heavyHeld;
+  if (heavyReleased) s.heavyReleaseT = 0; else s.heavyReleaseT += dt;
+  if (!heavy) s.heavyHeld = 0;
+
+  // Light: jump buffer
+  if (inp.lightPressed) s.lightBuffer = PHYS.jumpBuffer;
+  else s.lightBuffer = Math.max(0, s.lightBuffer - dt);
+
+  s.boostT = Math.max(0, s.boostT - dt);
+  s.capBoostT = Math.max(0, s.capBoostT - dt);
+  s.immune = Math.max(0, s.immune - dt);
+  s.railLock = Math.max(0, s.railLock - dt);
+  s.landedT += dt;
+  s.crownT += dt;
+  s.bellT += dt;
+  s.shake = Math.max(0, s.shake - dt * 1.6);
+  s.driftBoostT = Math.max(0, s.driftBoostT - dt);
+  s.wallKickT = Math.max(0, s.wallKickT - dt);
+  s.wallSeek = Math.max(0, s.wallSeek - dt);
+  // W is the pedal and S the brake, and both are the lean in the air: one held through a take-off
+  // is not a lean until it has been let go
+  if (s.mode !== 'air') s.pitchLatch = inp.up > 0.5 && inp.pitch < -0.3 ? -1 : inp.down > 0.5 && inp.pitch > 0.3 ? 1 : 0;
+
+  const prevX = s.x, prevZ = s.z, prevY = s.y, prevLean = s.lean;
+
+  switch (s.mode) {
+    case 'ground': ground(s, inp, ctx, dt, heavyReleased, chargeHeld); break;
+    case 'air': air(s, inp, ctx, dt); break;
+    case 'grind': grind(s, inp, ctx, dt); break;
+    case 'wall': wall(s, inp, ctx, dt); break;
+    case 'bail': bail(s, ctx, dt); break;
+  }
+
+  if (s.mode !== 'bail') {
+    features(s, ctx, prevX, prevY, prevZ, inp, dt);
+    collisions(s, ctx);
+  }
+  // leaving the ground ends a slide (out of one, the rear wheel snaps back into grip), except a
+  // skip over a bump: brief unpopped airtime keeps the slide and its charge alive
+  if (s.drifting && s.mode !== 'ground' && !(s.mode === 'air' && !s.popped && s.airT < DRIFT.airGrace)) endDrift(s, ev, 'air');
+  if (!s.drifting) s.driftAngle = dampRate(s.driftAngle, 0, DRIFT.snapRate, dt);
+  // off the rail the frame squares up again
+  if (s.mode !== 'grind') {
+    s.grindKick = dampRate(s.grindKick, 0, GRIND.smithRate, dt);
+    if (Math.abs(s.grindKick) < 1e-4) s.grindKick = 0;
+    s.grindSwitchT = 0;
+  }
+  updateTrick(s, inp, dt, ev);
+
+  // suspension: one spring carries the crouch, the pop and the landing (the render reads `squash`)
+  const om = PHYS.suspOmega;
+  const rest = s.mode === 'ground' || s.mode === 'wall' || s.mode === 'grind' ? s.tuck * PHYS.suspCrouch
+    : s.mode === 'air' ? PHYS.suspAir + (PHYS.suspCrouch - PHYS.suspAir) * 0.6 * s.tuck : 0;
+  s.squashV += ((rest - s.squash) * om * om - 2 * PHYS.suspZeta * om * s.squashV) * dt;
+  s.squash += s.squashV * dt;
+  if (s.squash > 1.3) { s.squash = 1.3; s.squashV = Math.min(0, s.squashV); }
+  if (s.squash < -0.6) { s.squash = -0.6; s.squashV = Math.max(0, s.squashV); }
+
+  // wall bank: a spring onto the face and off it again
+  const bw = s.mode === 'wall' ? WALL.bankOmegaIn : WALL.bankOmegaOut;
+  s.wallBankV += (((s.mode === 'wall' ? 1 : 0) - s.wallBank) * bw * bw - 2 * WALL.bankZeta * bw * s.wallBankV) * dt;
+  s.wallBank = clamp(s.wallBank + s.wallBankV * dt, -0.1, 1.15);
+  if (s.mode !== 'wall') {
+    s.wallFace = dampRate(s.wallFace, 0, WALL.faceOut, dt);
+    s.wallYaw = dampRate(s.wallYaw, 0, 12, dt);
+    if (Math.abs(s.wallBank) < 0.002 && Math.abs(s.wallBankV) < 0.02) { s.wallBank = 0; s.wallBankV = 0; }
+    if (Math.abs(s.wallFace) < 1e-4) s.wallFace = 0;
+  }
+
+  // air body-english: steer whips the bike under the rider (cosmetic; the arc itself is the air steer)
+  const whipT = s.mode === 'air' && s.airT > 0.08 && (s.popped || s.airT > PHYS.skimTime) ? clamp(inp.steer, -1, 1) : 0;
+  s.whip = dampRate(s.whip, whipT, whipT !== 0 ? PHYS.whipRate : PHYS.whipRate * 1.5, dt);
+
+  // speed rumble through the bars and the frame (the attack stance steadies it)
+  if (s.mode === 'ground' && s.speed > PHYS.rumbleFrom) {
+    const k = invLerp(PHYS.rumbleFrom, PHYS.rumbleFull, s.speed) * (1 - PHYS.rumbleTuck * s.tuck);
+    s.shake = Math.max(s.shake, PHYS.rumble * k);
+  }
+
+  // visual drivetrain state (deterministic, part of the snapshot)
+  const TAU = Math.PI * 2;
+  if (s.mode !== 'bail') s.wheelSpin = (s.wheelSpin + (s.speed / 0.35) * dt) % TAU;
+  if (s.mode !== 'ground') s.pedaling = false;
+  if (s.pedaling) s.pedalPhase = (s.pedalPhase + dt * (3.2 + s.speed * 0.32)) % TAU;
+  // Handlebars (+ points the wheel left). The true angle is atan(wheelbase * curvature), nothing at
+  // speed, so the bars also show the steer command and flick the other way as the bike tips in:
+  // the counter-steer that starts every turn.
+  let steerT = 0;
+  if (s.mode === 'ground' && !s.drifting) {
+    const show = PHYS.barShow * invLerp(4, PHYS.barShowSpeed, s.speed);
+    const tip = clamp(((s.lean - prevLean) / dt) * PHYS.barCounter, -0.2, 0.2) * invLerp(5, 14, s.speed);
+    steerT = clamp(-Math.atan(1.1 * s.curv) - s.steerCmd * show + tip, -PHYS.barMax, PHYS.barMax);
+  }
+  s.steerAngle = dampRate(s.steerAngle, steerT, 16, dt);
+
+  // riding fast is Flow in itself
+  if (s.mode === 'ground' && s.speed > FLOW.fastSpeed && !s.braking) {
+    addFlow(s, FLOW.gain.speedPerS * invLerp(FLOW.fastSpeed, FLOW.fastSpeed + 8, s.speed) * dt, ev);
+  }
+
+  // flow drains
+  if (s.mode === 'ground' && !s.drifting && (s.speed < FLOW.slowSpeed || s.braking) && s.started) addFlow(s, -FLOW.drainSlowPerS * dt, ev);
+  if (ctx.mode === 'endless' && s.started) {
+    const minutes = s.runTime / 60;
+    addFlow(s, -(FLOW.endlessDrainBase + FLOW.endlessDrainPerMin * minutes) * dt, ev);
+    if (s.flow <= 0) {
+      if (s.stillness === 0) ev.emit({ type: 'stillness', on: true });
+      s.stillness += dt;
+    }
+  }
+  const plain = s.mode === 'ground' && !s.manual && !s.draft && !s.drifting && s.landedT > 0.3;
+  updateLine(s, dt, plain, ev);
+
+  // shadow-lane state for render (ceiling bake)
+  const hh = ctx.course.hf.heightAt(s.x, s.z);
+  s.shadowed = s.y + 0.9 - hh < ctx.course.hf.ceilingAt(s.x, s.z);
+
+  s.distance += Math.hypot(s.x - prevX, s.z - prevZ);
+  const zi = ctx.course.zoneAt(s.z);
+  if (zi > s.zone && ctx.mode !== 'endless') {
+    s.zone = zi;
+    s.splits.push(s.runTime);
+    ev.emit({ type: 'zone', index: zi, name: ctx.course.zones[zi].name, split: s.runTime });
+  }
+}
+
+// ---------------------------------------------------------------- ground
+function ground(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number, heavyReleased: boolean, chargeHeld: number) {
+  const ev = ctx.ev;
+  const course = ctx.course;
+  let v = s.speed;
+
+  const manual = updateManual(s, inp, dt, 0, ev);
+  // (at low speed the ceiling comes down: a tight turn at a jog is steered with the bars, the bike
+  // tipped in under an upright rider, not laid over)
+  const leanMax = Math.min(lerp(PHYS.leanMaxSlow, PHYS.leanMaxLow, invLerp(PHYS.leanMaxSlowSpeed, PHYS.leanMaxLowSpeed, v)),
+    lerp(PHYS.leanMaxLow, PHYS.leanMaxHigh, invLerp(PHYS.leanMaxLowSpeed, PHYS.leanMaxHighSpeed, v)))
+    * (1 - (1 - PHYS.leanTuckScale) * s.tuck);
+  // Handlebar: the stick / A-D is smoothed into a steer command (snappy slow, weightier fast). No
+  // hidden assists: the only override is the soft edge of the world.
+  let steer = clamp(inp.steer, -1, 1);
+  const [bx0] = course.boundsX;
+  if (s.x < bx0 + 25) steer = Math.max(steer, invLerp(bx0 + 25, bx0, s.x) * 0.8);
+  const steerRate = lerp(PHYS.steerRateLow, PHYS.steerRateHigh, invLerp(PHYS.steerRateLowSpeed, PHYS.steerRateHighSpeed, v));
+  s.steerCmd = dampRate(s.steerCmd, steer, steerRate, dt);
+  // power-slide: brake + steer at speed whips the rear out; releasing the brake snaps it back for a boost
+  v = driftControl(s, inp, ctx, v, leanMax);
+
+  let omega: number;
+  if (s.drifting) {
+    omega = driftTurn(s, inp, v, leanMax, dt);
+    s.curv = omega / Math.max(v, 1);
+  } else {
+    // Steer asks for a curvature; the front wheel caps it at walking pace (min radius) and the tyres
+    // cap it at speed (lateral grip). Lean is the result of the turn, not its cause.
+    let grip = lerp(PHYS.latGripLow, PHYS.latGripHigh, invLerp(PHYS.latGripLowSpeed, PHYS.latGripHighSpeed, v))
+      * (s.stone ? PHYS.gripStone : 1) * lerp(1, PHYS.gripTuck, s.tuck) * (manual ? 1 - TRICK.manualSteer : 1);
+    // a berm banked into the turn holds the tyres (its slope's gravity turns the bike); off-camber lets go
+    const camber = (s.nx * Math.cos(s.heading) - s.nz * Math.sin(s.heading)) / Math.max(0.3, s.ny); // + = falls away to the right
+    grip = Math.max(grip * 0.55, grip + PHYS.bermGrip * G * camber * Math.sign(s.steerCmd));
+    const kMax = Math.min(1 / PHYS.minRadius, grip / Math.max(v * v, 0.01));
+    s.curv = s.steerCmd * kMax;
+    omega = v * s.curv;
+    const aLat = v * omega;
+    const prevLean = s.lean;
+    s.lean = dampRate(s.lean, clamp(Math.atan(aLat / G), -leanMax, leanMax), PHYS.leanRate, dt);
+
+    // carve snap: charge while near the grip limit, release on a lean reversal
+    const strong = Math.abs(s.lean) > leanMax * 0.55;
+    if (strong) {
+      const sg = Math.sign(s.lean);
+      if (s.carveSign !== 0 && sg !== s.carveSign && s.sinceLeanFlip < PHYS.carveSnapWindow && s.carveCharge > 0.15) {
+        const gain = lerp(PHYS.carveSnapMin, PHYS.carveSnapMax, Math.min(1, s.carveCharge));
+        v += gain;
+        ev.emit({ type: 'carveSnap', gain });
+        addFlow(s, FLOW.gain.carveSnap, ev);
+        lineAction(s, 'carveSnap', SCORE.carveSnap, ev);
+        s.carveCharge = 0;
+      }
+      s.carveSign = sg;
+      s.sinceLeanFlip = 0;
+    } else s.sinceLeanFlip += dt;
+    if (Math.sign(prevLean) !== Math.sign(s.lean) && Math.abs(prevLean) > 0.01) s.sinceLeanFlip = Math.min(s.sinceLeanFlip, 0);
+
+    // riding the grip limit at speed: the tyres hum (audio) and the carve charges
+    const ratio = Math.abs(aLat) / grip;
+    s.slide = ratio > 0.9 && v > 12 ? Math.max(s.slide, (ratio - 0.9) * 4) : Math.max(0, s.slide - dt * 3);
+    if (ratio > 0.8 && v > 10) s.carveCharge = Math.min(1, s.carveCharge + dt / PHYS.carveSnapCharge);
+    else if (!strong) s.carveCharge = Math.max(0, s.carveCharge - dt * 0.5);
+  }
+  s.heading = wrapAngle(s.heading - omega * dt);
+
+  const fx = fwdX(s.heading), fz = fwdZ(s.heading);
+  const slopeF = -(s.nx * fx + s.nz * fz) / Math.max(0.2, s.ny);
+  const sinT = slopeF / Math.sqrt(1 + slopeF * slopeF);
+  // Gravity in two parts. The hill itself (the 40 m mean grade along the line) pulls `gravRush`
+  // times harder downhill: the alpine rush. The face under the wheels (steeper or shallower than
+  // that mean) is what a pump works: crouched down a back-side it bites harder, standing tall into
+  // the next up-face the climb costs less, and staying crouched up it costs more.
+  const sinM = s.meanSlope / Math.sqrt(1 + s.meanSlope * s.meanSlope);
+  let aHill = -G * sinM;
+  if (aHill > 0) aHill *= PHYS.gravRush * (s.drifting ? DRIFT.gravAssist : 1);
+  const aRaw = -G * (sinT - sinM); // + on a back-side, - on an up-face
+  let aFace = aRaw;
+  if (aFace > 0) aFace *= 1 + PHYS.pumpDown * s.tuck;
+  else aFace *= s.heavyReleaseT < PHYS.pumpReleaseTime ? PHYS.pumpReleaseBonus : 1 + PHYS.pumpUpPenalty * s.tuck;
+  const aSlope = aHill + aFace;
+  const face = PHYS.pumpFace * G; // a face worth pumping, as an acceleration
+
+  // pump rhythm ticks: a tucked back-side then an untucked climb counts as one pumped roller
+  if (aRaw > face && s.tuck > 0.6) s.pumpPhase = Math.min(1, s.pumpPhase + dt * 2.5);
+  if (aRaw < -face) {
+    if (s.pumpPhase > 0.4 && s.tuck < 0.4) {
+      s.pumpStreak++;
+      v += PHYS.pumpKick;
+      s.squashV -= 3;
+      ev.emit({ type: 'pump', good: true, streak: s.pumpStreak });
+      if (s.pumpStreak % 3 === 0) {
+        ev.emit({ type: 'rhythm' });
+        addFlow(s, FLOW.gain.rhythm, ev);
+        lineAction(s, 'rhythm', 60, ev);
+      }
+      s.pumpPhase = 0;
+    } else if (s.tuck > 0.6 && s.pumpPhase < 0.2) {
+      s.pumpPhase = -1;
+    }
+  }
+  if (s.pumpPhase < 0 && aRaw > face) { s.pumpStreak = 0; s.pumpPhase = 0; }
+
+  // a drift holds the brake but is not braking: it scrubs gently and never drains Flow
+  const brake = clamp(inp.down, 0, 1);
+  s.braking = brake > 0.3 && !s.drifting;
+  s.brakeLever = brake;
+  // Pedalling is the player's alone (W / Up): a constant-torque launch, then power-limited, spinning
+  // out past pedalCeil. Nothing pushes the bike when nothing is held.
+  const pedal = clamp(inp.up, 0, 1);
+  const spin = clamp((PHYS.pedalCeil - v) / PHYS.pedalFade, 0, 1);
+  // (the legs keep turning for as long as W is held, spun out or not: past pedalCeil the stroke
+  // adds nothing, `spin` is 0, but a rider who is asked to pedal is seen and heard to, ever faster
+  // with the bike. `pedaling` only feeds the cranks, the rig and the drivetrain's sound.)
+  s.pedaling = pedal > 0.1 && !s.braking && !s.drifting && !manual && s.tuck < 0.5;
+  const aPedal = s.pedaling ? pedal * Math.min(PHYS.pedalLaunch, PHYS.pedalPower / Math.max(v, 1)) * spin : 0;
+  // standing tall into an up-face is part of the pump, not sitting up into the wind: the stance's
+  // aero holds through the release
+  const aero = Math.max(s.tuck, 1 - s.heavyReleaseT / PHYS.pumpReleaseTime);
+  let ca = s.braking ? PHYS.dragBrake : lerp(PHYS.dragUpright, PHYS.dragTuck, aero) * flowDraft(s);
+  if (manual) ca *= 1 + TRICK.manualDrag;
+  if (s.draft) ca *= 1 - WALL.draftDrag;
+  // stopped with no pedal, the rider has a foot down: only a real hill rolls the bike off
+  const foot = v < PHYS.footSpeed && pedal < 0.1 && !s.drifting;
+  let aDrag = (foot ? PHYS.footDown : PHYS.dragConst) + ca * v * v;
+  const cap = speedCap(s);
+  if (v > cap) aDrag += PHYS.softCapDrag * (v - cap) * (v - cap);
+  const aBrake = s.braking ? PHYS.brakeDecel * brake : 0;
+  const aBoost = s.boostT > 0 ? GATES.boost / GATES.boostTime : 0;
+  const aScrub = s.drifting ? DRIFT.scrub * (DRIFT.scrubFloor + Math.sin(Math.abs(s.driftAngle))) : 0;
+  // resistances only ever stop the bike; they never push it backwards
+  v = Math.max(0, v + (aSlope + aPedal + aBoost - aDrag - aBrake - aScrub) * dt);
+  s.speed = v;
+
+  // move along the surface
+  const inv = 1 / Math.sqrt(1 + slopeF * slopeF);
+  s.vx = v * fx * inv; s.vy = v * slopeF * inv; s.vz = v * fz * inv;
+  const nx = s.x + s.vx * dt, nz = s.z + s.vz * dt;
+  course.groundAt(nx, nz, s.y + 0.4, hit);
+  s.x = nx; s.z = nz;
+  // Take-off test on smoothed curvature (the triangle mesh has kinks at every edge).
+  const h0 = hit.h;
+  const ha = course.groundAt(nx + fx * 1.5, nz + fz * 1.5, s.y + 1, hit2).h;
+  const hb = course.groundAt(nx - fx * 1.5, nz - fz * 1.5, s.y + 1, hit2).h;
+  const kappa = ((ha - h0) - (h0 - hb)) / (1.5 * 1.5);
+  const dropAway = h0 < s.y - 0.6;
+  // the attack stance pushes the bike into the hill: crouched, it stays planted where an upright rider floats
+  const crest = v > 5 && -kappa * v * v > G * lerp(PHYS.liftOff, PHYS.liftOffTuck, s.tuck) && slopeF > (ha - h0) / 1.5 + 0.02;
+  if (dropAway || (crest && !soaks(s, course, nx, nz))) {
+    s.y = s.y + s.vy * dt - 0.5 * G * dt * dt;
+    takeOff(s, ctx, false);
+    // Space pressed on the very tick the tyres leave (the last metre before a lip skips like
+    // this) is still a hop: it arms here and the coyote window pops it on the release
+    if (inp.lightPressed) { s.preloadArmed = true; s.preload = 0; }
+  } else {
+    // legs and fork follow a ripple down its far side instead of leaving the ground
+    if (crest) s.squashV -= PHYS.soakExtend * dt;
+    s.y = h0;
+    s.nx = hit.nx; s.ny = hit.ny; s.nz = hit.nz; s.stone = hit.stone;
+    if (hit.deck && hit.deck.kind === 'ramp') s.lastRamp = 0; else s.lastRamp += dt;
+  }
+  if (s.mode !== 'ground') return;
+  s.pitch = dampRate(s.pitch, Math.atan(slopeF) + (manual ? 0.32 : 0), 20, dt);
+  if (s.drifting) {
+    // charge builds faster the deeper the slide; a clean slide keeps the line alive and feeds Flow
+    s.driftT += dt;
+    s.driftCharge = Math.min(DRIFT.chargeCap, s.driftCharge + (dt / DRIFT.chargeTime) * (Math.abs(s.driftAngle) / DRIFT.angleBase));
+    lineTick(s, 'drift', SCORE.driftPerS * Math.max(0.5, v / 18), dt);
+    addFlow(s, FLOW.gain.driftPerS * dt, ev);
+    s.shake = Math.max(s.shake, 0.06 + 0.1 * Math.min(1, Math.abs(s.driftAngle) / DRIFT.angleMax));
+  }
+  s.coyote = PHYS.coyote;
+
+  // crest detection: slope relative to the 40 m mean grade, plus a short look-ahead for the apex
+  const meanK = Math.min(1, (v * dt) / PHYS.meanGradeTau);
+  s.meanSlope += (slopeF - s.meanSlope) * meanK;
+  const rel = slopeF - s.meanSlope;
+  if (s.relSlopePrev > 0.004 && rel <= 0) s.sinceApex = 0; else s.sinceApex += dt;
+  s.relSlopePrev = rel;
+  s.apexIn = Infinity;
+  if (v > 3) {
+    let prevRel = rel, prevH = s.y;
+    for (let k = 1; k <= 16; k++) {
+      const d = v * k * 0.012;
+      const hx = s.x + fx * d, hz = s.z + fz * d;
+      course.groundAt(hx, hz, s.y + 1 + d * 0.5, hit2);
+      const segSlope = (hit2.h - prevH) / (v * 0.012);
+      const r2 = segSlope - s.meanSlope;
+      if (prevRel > 0.004 && r2 <= 0) { s.apexIn = k * 0.012; break; }
+      // lip of a ramp / kicker: surface vanishes ahead
+      if (hit2.h < prevH - 0.5) { s.apexIn = k * 0.012; break; }
+      prevRel = r2; prevH = hit2.h;
+    }
+  }
+
+  // wall draft
+  s.draft = course.wallAt(s.z) && s.x > WALL_X - WALL.draftDist && v > 14;
+  if (s.draft) lineTick(s, 'draft', SCORE.draftPerS, dt);
+
+  // bell
+  if (inp.stylePressed && !inp.trick) {
+    s.bellT = 0;
+    ev.emit({ type: 'bell' });
+  }
+
+  // Jumps. Space is a bunny hop that pops on release: a quick tap is a plain hop, holding it
+  // compresses the fork (preload) and the release pops higher. A Shift crouch is a preload too, so
+  // Space while crouched pops at once. Mid-slide, Space is an instant drift-hop.
+  const nearApex = Math.min(s.apexIn, s.sinceApex) <= PHYS.crestWindow;
+  const shiftCharge = inp.heavy > 0.5 && chargeHeld >= PHYS.chargeMinHold ? Math.min(1, chargeHeld / PHYS.chargeTime) : 0;
+  if (inp.lightPressed) { s.preloadArmed = true; s.preload = 0; }
+  // Space pressed just before touchdown and still held: the preload starts on landing
+  else if (!s.preloadArmed && inp.light && s.lightBuffer > 0) { s.preloadArmed = true; s.preload = 0; }
+  if (s.preloadArmed && inp.light) s.preload += dt;
+  const released = s.preloadArmed && !inp.light;
+  if (s.lightBuffer > 0 && s.started && s.drifting) {
+    driftHop(s, ctx, shiftCharge);
+  } else if (inp.lightPressed && s.started && shiftCharge > 0) {
+    hop(s, ctx, 'light', shiftCharge);
+  } else if (released && s.started) {
+    hop(s, ctx, 'light', preloadCharge(s.preload));
+  } else if (!s.preloadArmed && s.lightBuffer > 0 && s.started) {
+    // tapped in the air just before touchdown: hop straight off the landing
+    hop(s, ctx, 'light', 0);
+  } else if (heavyReleased && chargeHeld >= PHYS.chargeMinHold && nearApex) {
+    hop(s, ctx, 'release', Math.max(0.6, Math.min(1, chargeHeld / PHYS.chargeTime)));
+  }
+
+  // record safe ground for respawns
+  if (s.landedT > 0.5 && Math.floor(s.t * 4) !== Math.floor((s.t - dt) * 4) && !hit.deck) {
+    s.safe.push({ x: s.x, y: s.y, z: s.z, heading: s.heading, speed: s.speed });
+    if (s.safe.length > 60) s.safe.shift();
+  }
+}
+
+/** Preload (0..1) from how long Space was held compressed; a tap earns none. */
+const preloadCharge = (held: number) => clamp((held - PHYS.tapTime) / PHYS.chargeTime, 0, 1);
+
+/**
+ * A crest the legs and fork can follow: the arc the bike would fly from (x, z) stays within
+ * PHYS.soakHeight of the ground and is back on it inside PHYS.soakTime. Kicker lips always launch.
+ */
+function soaks(s: RiderState, course: Course, x: number, z: number): boolean {
+  if (s.lastRamp < 0.15) return false;
+  const steps = 5;
+  for (let k = 1; k <= steps; k++) {
+    const t = (PHYS.soakTime * k) / steps;
+    const y = s.y + s.vy * t - 0.5 * PHYS.gravFall * t * t;
+    const clear = y - course.groundAt(x + s.vx * t, z + s.vz * t, y + 1, hit2).h;
+    if (clear > PHYS.soakHeight) return false;
+    if (clear <= 0) return true;
+  }
+  return false;
+}
+
+/**
+ * Off a ramp face that is already throwing the bike upward (`vy0`, m/s), a pop adds a share of that
+ * throw instead of a second full launch: a full preload at a lip (up to ~13 m/s with the crest
+ * bonus) on top of the ramp's own launch nearly doubled the air and carried popped riders past
+ * every landing. Below `PHYS.rampPopVy[0]` (flat ground, rollers, crests) the pop is untouched; by
+ * `rampPopVy[1]` the added rise is held to `rampPopMin + rampPopGain * vy0`.
+ */
+function capRampPop(vy0: number, vy: number) {
+  const [lo, hi] = PHYS.rampPopVy;
+  const t = clamp((vy0 - lo) / (hi - lo), 0, 1);
+  const k = t * t * (3 - 2 * t);
+  const add = vy - vy0;
+  if (k <= 0 || add <= 0) return vy;
+  const capped = Math.min(add, PHYS.rampPopMin + PHYS.rampPopGain * vy0);
+  return vy0 + add + (capped - add) * k;
+}
+
+/** Pop off the ground. `charge` 0..1 is the preload (Space hold or Shift crouch). */
+function hop(s: RiderState, ctx: SimContext, kind: 'light' | 'release', charge: number) {
+  const ev = ctx.ev;
+  const timing = Math.min(s.apexIn, s.sinceApex);
+  s.crest = timing <= PHYS.crestPerfect ? 'perfect' : timing <= PHYS.crestWindow ? 'pop' : 'none';
+  s.preloadArmed = false;
+  s.preload = 0;
+  const vy0 = s.vy;
+  let imp = kind === 'light' ? PHYS.hopSpeed + PHYS.chargeMax * charge : PHYS.releasePop * charge;
+  // off a kicker's lip the ramp throws the bike as well
+  if (s.lastRamp < 0.15) imp += PHYS.lipPop;
+  // Carving at the rampart, the hop goes up the wall: the meadow lies below the wall's foot, so it
+  // pops whatever it takes to clear the plinth.
+  const course = ctx.course;
+  const wallHop = kind === 'light' && (s.steerCmd > 0.25 || s.vx > 2.5) && s.speed >= WALL.entrySpeed && WALL_X - s.x < WALL.hopReach && s.x < WALL_X
+    && course.wallAt(s.z) && course.wallAt(s.z - 6);
+  if (wallHop) {
+    const rise = course.wallBase(s.z) + WALL.entryMin + WALL.hopClear - s.y;
+    imp = Math.min(WALL.hopUpMax, Math.max(imp, Math.sqrt(2 * PHYS.gravRise * Math.max(0.2, rise))));
+  }
+  let fwd = 1;
+  if (s.crest !== 'none') {
+    imp *= PHYS.crestMul;
+    fwd += PHYS.crestFwd + (s.crest === 'perfect' ? PHYS.crestPerfectFwd : 0);
+  }
+  const dx = PHYS.hopNormalMix * s.nx, dy = PHYS.hopNormalMix * s.ny + (1 - PHYS.hopNormalMix), dz = PHYS.hopNormalMix * s.nz;
+  const l = Math.hypot(dx, dy, dz);
+  s.vx = s.vx * fwd + (dx / l) * imp;
+  s.vy = s.vy * fwd + (dy / l) * imp;
+  s.vz = s.vz * fwd + (dz / l) * imp;
+  if (!wallHop) s.vy = capRampPop(vy0, s.vy);
+  s.speed *= fwd;
+  if (wallHop) { s.vx += WALL.hopIn; s.wallSeek = WALL.seekTime; }
+  s.lightBuffer = 0;
+  s.squashV -= PHYS.suspPop * (0.6 + 0.4 * charge);
+  takeOff(s, ctx, true);
+  ev.emit({ type: 'pop', crest: s.crest, speed: s.speed });
+  if (s.crest !== 'none') {
+    addFlow(s, s.crest === 'perfect' ? FLOW.gain.perfect : FLOW.gain.crestPop, ev);
+    lineAction(s, s.crest === 'perfect' ? 'perfect' : 'crestPop', s.crest === 'perfect' ? SCORE.perfect : SCORE.crestPop, ev);
+    ev.emit({ type: 'callout', text: s.crest === 'perfect' ? 'PERFECT POP' : 'CREST POP' });
+  }
+}
+
+// ---------------------------------------------------------------- power-slide
+/**
+ * Drift entry and exit for this tick. Entry: brake + steer while grounded at speed (or already
+ * carving hard). Steer is free once sliding (a keyboard's A/D is always full into or full counter).
+ * Exit: releasing the brake snaps the rear back into grip, with a whip boost once the slide was
+ * committed; stalling below DRIFT.exitSpeed just ends it. Returns the speed after any release boost.
+ */
+function driftControl(s: RiderState, inp: InputFrame, ctx: SimContext, v: number, leanMax: number): number {
+  const ev = ctx.ev;
+  const steer = clamp(inp.steer, -1, 1);
+  if (!s.drifting) {
+    if (s.manual || !s.started || s.landedT < DRIFT.landedMin) return v;
+    if (inp.down < DRIFT.brakeIn || Math.abs(steer) < DRIFT.steerIn) return v;
+    const carving = Math.abs(s.lean) > leanMax * 0.55 && Math.sign(s.lean) === Math.sign(steer);
+    if (v < DRIFT.minSpeed && !(carving && v >= DRIFT.carveSpeed)) return v;
+    s.drifting = true;
+    s.driftDir = steer > 0 ? 1 : -1;
+    s.driftT = 0;
+    s.driftCharge = 0;
+    s.carveCharge = 0;
+    ev.emit({ type: 'driftStart', dir: s.driftDir });
+    return v;
+  }
+  // the soft course bounds: never slide out of the world
+  const offCourse = s.x < ctx.course.boundsX[0] + 25 && s.driftDir < 0;
+  if (v < DRIFT.exitSpeed) { endDrift(s, ev, 'slow'); return v; }
+  if (inp.down < DRIFT.brakeOut || offCourse) return v + releaseDrift(s, ev, 'short');
+  return v;
+}
+
+/**
+ * Arc and slip angle while sliding. Steering into the drift deepens the slip angle and tightens the
+ * arc; counter-steering flattens it into a wide, fast sweep. Returns the turn rate (rad/s, + = right).
+ */
+function driftTurn(s: RiderState, inp: InputFrame, v: number, leanMax: number, dt: number): number {
+  const into = clamp(inp.steer, -1, 1) * s.driftDir; // +1 into the slide, -1 full counter-steer
+  const mag = into >= 0 ? lerp(DRIFT.angleBase, DRIFT.angleMax, into) : lerp(DRIFT.angleBase, DRIFT.angleMin, -into);
+  s.driftAngle = dampRate(s.driftAngle, s.driftDir * mag, DRIFT.angleRate, dt);
+  const depth = invLerp(DRIFT.angleMin, DRIFT.angleMax, Math.abs(s.driftAngle));
+  s.lean = dampRate(s.lean, s.driftDir * leanMax * lerp(DRIFT.leanWide, DRIFT.leanTight, depth), PHYS.leanRate, dt);
+  s.slide = Math.max(s.slide, 0.3 + 0.7 * depth);
+  const rate = Math.min(lerp(DRIFT.turnWide, DRIFT.turnTight, depth), DRIFT.latMax / Math.max(v, 4));
+  return s.driftDir * rate;
+}
+
+/**
+ * Snap back into grip. A committed slide pays out a whip boost scaled by its charge (two tiers);
+ * anything shorter just ends with `fallback`. Returns the speed gained.
+ */
+function releaseDrift(s: RiderState, ev: EventBus, fallback: 'short' | 'hop'): number {
+  const committed = s.driftT >= DRIFT.commitT && s.driftCharge >= DRIFT.commitCharge;
+  if (!committed) { endDrift(s, ev, fallback); return 0; }
+  const charge = s.driftCharge;
+  const tier = s.driftT >= DRIFT.superT ? 'super' : 'boost';
+  const gain = lerp(DRIFT.boostMin, DRIFT.boostMax, Math.min(1, charge / DRIFT.boostFullCharge));
+  s.drifting = false;
+  s.driftCharge = 0;
+  s.carveCharge = 0;
+  s.driftBoostT = DRIFT.boostShow;
+  addFlow(s, tier === 'super' ? FLOW.gain.superWhip : FLOW.gain.driftBoost, ev);
+  lineAction(s, tier === 'super' ? 'superWhip' : 'driftBoost', tier === 'super' ? SCORE.superWhip : SCORE.driftBoost, ev);
+  ev.emit({ type: 'driftBoost', gain, charge, tier, stone: s.stone });
+  return gain;
+}
+
+/** End a slide without a payout. */
+function endDrift(s: RiderState, ev: EventBus, reason: 'short' | 'slow' | 'air' | 'hop') {
+  if (!s.drifting) return;
+  s.drifting = false;
+  s.driftCharge = 0;
+  s.carveCharge = 0;
+  ev.emit({ type: 'driftEnd', reason });
+}
+
+/**
+ * Space mid-slide: pop out of the drift with a lateral whip toward the inside of the turn (onto a
+ * kicker or a rail). A committed slide still pays its boost, carried into the air along the line.
+ */
+function driftHop(s: RiderState, ctx: SimContext, charge: number) {
+  const ev = ctx.ev;
+  const dir = s.driftDir;
+  const gain = releaseDrift(s, ev, 'hop');
+  if (gain > 0) {
+    const k = (s.speed + gain) / Math.max(s.speed, 1);
+    s.vx *= k; s.vz *= k;
+    s.speed += gain;
+  }
+  hop(s, ctx, 'light', charge);
+  // right of travel is (-vz, vx) / |v|; the whip throws toward the inside of the turn
+  const hs = Math.hypot(s.vx, s.vz) || 1;
+  const rx = -s.vz / hs, rz = s.vx / hs;
+  s.vx += rx * dir * DRIFT.hopLateral; s.vz += rz * dir * DRIFT.hopLateral;
+  s.vy += DRIFT.hopUp;
+  s.entrySpeed = Math.hypot(s.vx, s.vz);
+  lineAction(s, 'driftHop', SCORE.driftHop, ev);
+  ev.emit({ type: 'driftHop', dir });
+}
+
+function takeOff(s: RiderState, ctx: SimContext, popped: boolean) {
+  // rolled off a kicker's lip unpopped: the ramp still springs the bike up a little
+  if (!popped && s.lastRamp < 0.15) s.vy += PHYS.lipLift;
+  s.mode = 'air';
+  s.airT = 0;
+  s.popped = popped;
+  s.entrySpeed = Math.hypot(s.vx, s.vz);
+  s.takeoffX = s.x; s.takeoffZ = s.z; s.takeoffMode = 'ground';
+  s.wallFromRamp = s.lastRamp < 0.3 ? 0 : 9;
+  s.predLand.valid = false;
+  s.manual = false;
+}
+
+// ---------------------------------------------------------------- air
+function air(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
+  const ev = ctx.ev;
+  const course = ctx.course;
+  s.airT += dt;
+  s.wallFromRamp += dt;
+  // coyote: a late Light press still counts as a ground hop
+  // (a preload released just after rolling off a lip pops too)
+  const lateRelease = s.preloadArmed && !inp.light;
+  if (!s.popped && s.coyote > 0 && (inp.lightPressed || lateRelease) && s.airT < PHYS.coyote) {
+    const vy0 = Math.max(s.vy, 0);
+    s.vy = capRampPop(vy0, vy0 + (PHYS.hopSpeed + (lateRelease ? PHYS.chargeMax * preloadCharge(s.preload) : 0)) * 0.9);
+    s.preloadArmed = false;
+    s.popped = true;
+    s.lightBuffer = 0;
+    ev.emit({ type: 'pop', crest: 'none', speed: s.speed });
+  }
+  s.coyote = Math.max(0, s.coyote - dt);
+  if (s.airT >= PHYS.coyote) s.preloadArmed = false;
+
+  // Flight is ballistic. Space does nothing up here: there is no glide, no float and no updraft
+  // lift, so the arc is the same whether it is held or not. Gravity is only ever traded upward, by
+  // the Shift dive.
+  s.gliding = false;
+  s.diving = inp.heavy > 0.5;
+  const skim = !s.popped && s.airT < PHYS.skimTime;
+  let hs = Math.hypot(s.vx, s.vz);
+  s.vy -= (s.diving ? PHYS.gravDive : s.vy > 0 ? PHYS.gravRise : PHYS.gravFall) * dt;
+  // air control. Skimming a crest (short, unpopped) the tyres still brush the grass and the carve
+  // carries on; a spin's direction key is the spin, not the line
+  if (hs > 0.5) {
+    const rx = -s.vz / hs, rz = s.vx / hs; // right vector of travel... (rotate fwd by -90 deg)
+    const a = (skim ? PHYS.skimSteer : PHYS.airSteer) * (inp.style && rotating(s) ? 0 : inp.steer);
+    s.vx += rx * a * dt; s.vz += rz * a * dt;
+  }
+  if (s.airT > 0.15) lineTick(s, 'air', SCORE.airPerS, dt);
+  hs = Math.hypot(s.vx, s.vz);
+  // the air is not free: drag, and the same soft cap as on the ground, so a hill cannot be hopped faster than ridden
+  if (hs > 1) {
+    const over = hs - speedCap(s);
+    const a = PHYS.dragUpright * PHYS.airDrag * flowDraft(s) * hs * hs + (over > 0 ? PHYS.softCapDrag * over * over : 0);
+    const k = Math.max(0, 1 - (a * dt) / hs);
+    s.vx *= k; s.vz *= k; hs *= k;
+  }
+  if (hs > 0.5) s.heading = Math.atan2(-s.vx, -s.vz);
+  s.speed = hs;
+  // a skim keeps the lean it left the ground with
+  if (!skim) s.lean = dampRate(s.lean, inp.steer * 0.25, 6, dt);
+
+  // trick input
+  trickInput(s, inp);
+
+  // prediction + landing assist + pitch
+  predictArc(course, s.x, s.y, s.z, s.vx, s.vy, s.vz, s.diving, false, ctx.pred);
+  const p = ctx.pred;
+  s.predLand.valid = p.valid; s.predLand.t = p.t; s.predLand.x = p.x; s.predLand.y = p.y; s.predLand.z = p.z;
+  s.predLand.nx = p.nx; s.predLand.ny = p.ny; s.predLand.nz = p.nz;
+  // Lean: W pushes the nose down, S pulls it up, about the flight path. Match the landing yourself.
+  let leanIn = clamp(inp.pitch, -1, 1);
+  if (s.pitchLatch !== 0) {
+    if (Math.abs(leanIn) > 0.3 && Math.sign(leanIn) === s.pitchLatch) leanIn = 0; else s.pitchLatch = 0;
+  }
+  if (inp.style || s.trick.pitch !== s.trick.pitchGoal) leanIn = 0; // F + W / S is the flip
+  s.trimPitch = dampRate(s.trimPitch, leanIn * PHYS.airTrim, PHYS.airTrimRate, dt);
+  let targetPitch = Math.atan2(s.vy, Math.max(hs, 1)) * PHYS.airFollow + s.trimPitch;
+  if (p.valid && p.t < LANDING.assistLead) {
+    const fx = fwdX(s.heading), fz = fwdZ(s.heading);
+    const surf = Math.atan(-(p.nx * fx + p.nz * fz) / Math.max(0.2, p.ny));
+    const k = LANDING.assistAmount * (1 - p.t / LANDING.assistLead);
+    targetPitch = lerp(targetPitch, surf + s.trimPitch * 0.5, k);
+  }
+  s.pitch = dampRate(s.pitch, targetPitch, PHYS.airPitchRate, dt);
+
+  // grind magnet: bend the arc toward a rail the path passes near
+  s.magnet = Math.max(0, s.magnet - dt * 3);
+  if (inp.down < 0.3 && s.airT > 0.05 && s.railLock <= 0) magnet(s, ctx, dt);
+  if (s.mode !== 'air') return;
+
+  // move
+  s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+
+  // wall-ride entry
+  if (tryWall(s, ctx)) return;
+
+  // landing
+  course.groundAt(s.x, s.z, s.y + 0.3, hit);
+  if (s.y <= hit.h) {
+    s.y = hit.h;
+    land(s, ctx, hit, inp);
+  }
+}
+
+function magnet(s: RiderState, ctx: SimContext, dt: number) {
+  const course = ctx.course;
+  const p = ctx.pred;
+  const radius = Math.min(GRIND.radiusMax, GRIND.radiusBase + GRIND.radiusPerSpeed * s.speed) * (ctx.pure ? 0.5 : 1);
+  // contact first
+  if (course.nearestRail(s.x, s.y, s.z, 0.55, rh) && s.y >= rh.py - 0.35 && s.vy <= 2.5) {
+    const hs = Math.hypot(s.vx, s.vz) || 1;
+    const ang = Math.acos(clamp(Math.abs((s.vx * rh.tx + s.vz * rh.tz) / hs), 0, 1));
+    if (ang < GRIND.maxAngle) { latch(s, ctx, rh, ang); return; }
+  }
+  for (let i = 0; i < p.count; i++) {
+    const t = p.path[i * 4 + 3];
+    if (t > GRIND.lookAhead) break;
+    const x = p.path[i * 4], y = p.path[i * 4 + 1], z = p.path[i * 4 + 2];
+    if (!course.nearestRail(x, y, z, radius, rh)) continue;
+    const hs = Math.hypot(s.vx, s.vz) || 1;
+    const ang = Math.acos(clamp(Math.abs((s.vx * rh.tx + s.vz * rh.tz) / hs), 0, 1));
+    if (ang > GRIND.maxAngle) continue;
+    // lateral + vertical correction to arrive on the rail at time t
+    const tt = Math.max(t, 0.05);
+    const ex = rh.px - x, ey = rh.py + 0.02 - y, ez = rh.pz - z;
+    let ax = (2 * ex) / (tt * tt), ay = (2 * ey) / (tt * tt), az = (2 * ez) / (tt * tt);
+    const a = Math.hypot(ax, ay, az);
+    if (a > GRIND.maxCorrection) { const k = GRIND.maxCorrection / a; ax *= k; ay *= k; az *= k; }
+    s.vx += ax * dt; s.vy += Math.max(ay, -GRIND.maxCorrection) * dt * 0.6; s.vz += az * dt;
+    s.magnet = 1;
+    s.magnetRail = rh.rail;
+    s.magnetS = rh.s;
+    return;
+  }
+}
+
+function latch(s: RiderState, ctx: SimContext, r: RailHit, ang: number) {
+  const ev = ctx.ev;
+  const along = s.vx * r.tx + s.vy * r.ty + s.vz * r.tz;
+  s.railDir = along >= 0 ? 1 : -1;
+  let v = Math.abs(along);
+  const clean = r.dist < GRIND.cleanDist && ang < GRIND.cleanAngle;
+  if (clean) v *= 1 + GRIND.cleanBonus;
+  s.speed = Math.max(v, GRIND.dropSpeed + 1);
+  s.mode = 'grind';
+  s.rail = r.rail;
+  s.railS = r.s;
+  s.railT = 0;
+  s.merlonAcc = 0;
+  // The balance starts where the arrival left it: sideways speed carries the rider's weight on
+  // over the rail. A clean latch lands nearly centred, with a head start on the lock.
+  const tdx = r.tx * s.railDir, tdz = r.tz * s.railDir;
+  const vLat = s.vx * -tdz + s.vz * tdx; // + = arriving from the left, moving right
+  s.grindBalance = clamp(vLat / GRIND.latchTiltSpeed, -1, 1) * GRIND.latchTilt * (clean ? GRIND.latchClean : 1);
+  s.grindBalanceV = 0;
+  s.grindSweetT = clean ? GRIND.lockTime * GRIND.latchCleanLock : 0;
+  s.grindTier = 0; s.grindEdgeT = 0; s.grindSmith = false;
+  s.grindSwitchT = 0; s.grindSwitchCd = 0; s.grindCalm = 0;
+  s.grindPhase = r.rail.id * 2.399 + r.s * 0.37;
+  s.softLand = false;
+  if (landTricks(s, ev) === 'crash' && s.immune <= 0) { doBail(s, ctx, 'trick'); return; }
+  s.squashV += 4;
+  ev.emit({ type: 'latch', clean, rail: r.rail.id });
+  if (clean) { lineAction(s, 'cleanLatch', SCORE.cleanLatch, ev); ev.emit({ type: 'callout', text: 'CLEAN LATCH' }); }
+  ev.emit({ type: 'callout', text: r.rail.name.toUpperCase() });
+  checkGap(s, ctx);
+}
+
+// ---------------------------------------------------------------- landing
+function land(s: RiderState, ctx: SimContext, g: GroundHit, inp: InputFrame) {
+  const ev = ctx.ev;
+  const vx = s.vx, vy = s.vy, vz = s.vz;
+  const vn = -(vx * g.nx + vy * g.ny + vz * g.nz);
+  const tx = vx + vn * g.nx, ty = vy + vn * g.ny, tz = vz + vn * g.nz;
+  const vt = Math.hypot(tx, ty, tz);
+  let alpha = Math.atan2(Math.max(vn, 0), Math.max(vt, 0.1));
+  // Absorbing the landing: a counter-pump (standing tall out of the crouch into it) takes the sting
+  // out of the arrival angle. Space has no say in a landing, as it has none in the flight.
+  const absorbed = inp.heavy <= 0.5 && s.heavyReleaseT < LANDING.counterWindow;
+  if (absorbed) alpha = Math.max(0, alpha - LANDING.absorbSoften);
+  const fx = fwdX(s.heading), fz = fwdZ(s.heading);
+  const surfPitch = Math.atan(-(g.nx * fx + g.nz * fz) / Math.max(0.2, g.ny));
+  let misalign = Math.abs(wrapAngle(s.pitch - surfPitch));
+  const downslope = (tx * g.nx + tz * g.nz) > 0 || surfPitch < -0.02;
+  const stomp = inp.heavy > 0.5 && downslope;
+  // Pumping down into a landing with no down-slope to pump slams the bike into the ground. That is
+  // a crouch thrown in the air just before touchdown, not an attack stance held since the ground.
+  const slammed = inp.heavy > 0.5 && !downslope && s.heavyHeld < Math.min(s.airT, LANDING.counterWindow + 0.1);
+  if (slammed) alpha += LANDING.pumpSlamAngle;
+  const impact = slammed ? vn * LANDING.pumpSlam : absorbed ? vn * LANDING.absorb : vn;
+  s.mode = 'ground';
+  s.nx = g.nx; s.ny = g.ny; s.nz = g.nz; s.stone = g.stone;
+  s.landedT = 0;
+  s.squashV += Math.max(0, impact) * PHYS.suspLand;
+  // a skim over a meadow ripple is not a landing: no grade, no thump
+  const idle = !s.trick.name && !rotating(s) && s.trick.pending.length === 0;
+  const silent = !s.popped && idle && (s.airT < PHYS.groundStickMinAir || (s.airT < PHYS.skimLandAir && vn < PHYS.skimLandImpact));
+  let speed = vt;
+  if (silent) {
+    s.speed = vt;
+    s.landGrade = '';
+  } else {
+    const trick = landTricks(s, ev);
+    if (trick === 'crash' && s.immune <= 0) {
+      // came down sideways or on its back
+      s.speed = vt * (1 - LANDING.slamLoss);
+      doBail(s, ctx, 'trick');
+      return;
+    }
+    let grade: 'butter' | 'clean' | 'heavy' | 'slam' | 'sketchy';
+    // wheels matched to the slope: the suspension soaks a steeper arrival one grade better
+    const matched = misalign <= LANDING.matchAlign;
+    if (alpha <= LANDING.butterAlpha && misalign <= LANDING.butterAlign) grade = 'butter';
+    else if (alpha <= LANDING.cleanAlpha || impact < (matched ? LANDING.matchSoak : 5.5)) grade = 'clean'; // small hops never punish
+    else if (alpha <= LANDING.heavyAlpha) grade = matched ? 'clean' : 'heavy';
+    else grade = matched && impact <= LANDING.bailNormal ? 'heavy' : 'slam';
+    if (grade === 'butter') {
+      // the drop is turned into speed and the suspension rebounds into the next pedal stroke
+      // (a real landing's worth: a skim off a ripple earns next to nothing)
+      speed = vt + LANDING.butterConvert * vn + LANDING.butterBoost * invLerp(1.5, 6, vn);
+      addFlow(s, FLOW.gain.butter, ev);
+      lineAction(s, 'butter', SCORE.butter, ev);
+    } else if (grade === 'clean') {
+      if (matched && !slammed) speed = vt + LANDING.matchConvert * vn;
+      if (s.airT > 0.3) lineAction(s, 'clean', SCORE.clean, ev);
+    } else if (grade === 'heavy') {
+      speed = vt * (1 - LANDING.heavyLoss * invLerp(LANDING.cleanAlpha, LANDING.heavyAlpha, alpha));
+      addFlow(s, FLOW.heavyLanding, ev);
+    } else {
+      speed = vt * (1 - LANDING.slamLoss);
+      // (coming off the rampart is survivable from any height on its face: a hard landing, not a bail)
+      // (and so is slipping off a rail: losing the balance costs the rail and a hard landing, no more)
+      if ((impact > LANDING.bailNormal || misalign > LANDING.bailMisalign) && s.immune <= 0 && s.takeoffMode !== 'wall' && !s.softLand) {
+        s.speed = speed;
+        doBail(s, ctx, 'slam');
+        return;
+      }
+    }
+    if (stomp) speed += LANDING.stompConvert * vn;
+    if (trick === 'sketchy') {
+      grade = 'sketchy';
+      speed *= 1 - TRICK.sketchyLoss;
+      addFlow(s, FLOW.sketchy, ev);
+      if (misalign > LANDING.bailMisalign * 1.6 && s.immune <= 0) { s.speed = speed; doBail(s, ctx, 'sketchy'); return; }
+    }
+    s.landGrade = grade;
+    s.shake = grade === 'butter' ? 0 : Math.min(1, impact / 14) * (grade === 'clean' ? 0.4 : 0.8);
+    ev.emit({ type: 'land', grade, impact, stomp });
+    if (grade === 'butter') ev.emit({ type: 'callout', text: stomp ? 'BUTTER STOMP' : 'BUTTER' });
+    else if (grade === 'sketchy') ev.emit({ type: 'callout', text: 'SKETCHY' });
+    checkGap(s, ctx);
+  }
+  s.speed = Math.max(0, speed);
+  if (vt > 0.5) s.heading = Math.atan2(-tx, -tz);
+  // crowned onto the wall-walk: the bike straightens down it rather than running off its back edge
+  if (g.walkway && s.crownT < 2) { s.heading = tz <= 0 ? 0 : Math.PI; s.steerCmd = 0; }
+  s.pitch = surfPitch;
+  s.diving = false;
+  s.softLand = false;
+}
+
+function checkGap(s: RiderState, ctx: SimContext) {
+  for (const gp of ctx.course.gaps) {
+    if (s.takeoffZ >= gp.zTop - 2 && s.takeoffZ < gp.zTop + 40 && s.z <= gp.zBot && s.z > gp.zBot - 60 && Math.abs(s.x - gp.x) < gp.halfW + 3) {
+      lineAction(s, 'gap:' + gp.name, gp.points, ctx.ev, false);
+      ctx.ev.emit({ type: 'callout', text: gp.name.toUpperCase(), value: gp.points });
+      s.takeoffZ = 1e9;
+      return;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- grind
+/** What a move that pays less each time it is repeated in a line (flow.ts `lineAction`) is worth right now. */
+const repeatWorth = (s: RiderState, kind: string, value: number) =>
+  Math.round(value * Math.pow(0.7, s.line.open ? s.line.repeats.get(kind) ?? 0 : 0));
+
+/**
+ * A rail is ridden, not sat on. The balance wanders and falls away from centre; A / D bring it
+ * back. Inside the sweet spot the grind locks in (speed and score); pegged at the edge it slips
+ * off that side. E kicks the frame across the coping (Smith / Feeble: more score, livelier), Shift
+ * tucks and drives the bike down the rail, F hops and re-centres, Space pops off.
+ */
+function grind(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
+  const ev = ctx.ev;
+  const course = ctx.course;
+  const r = s.rail!;
+  course.railPoint(r, s.railS, rh);
+  const dir = s.railDir;
+  const steer = clamp(inp.steer, -1, 1);
+  s.railT += dt;
+  s.grindSwitchT = Math.max(0, s.grindSwitchT - dt);
+  s.grindSwitchCd = Math.max(0, s.grindSwitchCd - dt);
+  s.grindCalm = Math.max(0, s.grindCalm - dt);
+
+  // ---- stance. E: the frame kicks across the coping, to the side being steered (D Smith, A Feeble)
+  // or the side it was on last.
+  if (inp.trick && !s.grindSmith && Math.abs(steer) > 0.4) s.grindSide = Math.sign(steer);
+  s.grindSmith = inp.trick;
+  // F: rail switch. A hop straight back onto the rail, the frame crossed to the other side, the
+  // balance gathered back toward centre and calm for a moment.
+  if (inp.stylePressed && s.grindSwitchCd <= 0 && s.railT > 0.1) {
+    s.grindSwitchT = GRIND.switchTime;
+    s.grindSwitchCd = GRIND.switchCooldown;
+    s.grindCalm = GRIND.switchCalm;
+    s.grindBalance *= GRIND.switchCenter;
+    s.grindBalanceV = 0;
+    s.grindEdgeT = 0;
+    s.grindSide = -s.grindSide;
+    s.squashV -= PHYS.suspPop * 0.45;
+    const worth = repeatWorth(s, 'railSwitch', SCORE.railSwitch);
+    lineAction(s, 'railSwitch', SCORE.railSwitch, ev, false);
+    addFlow(s, FLOW.gain.railSwitch, ev);
+    ev.emit({ type: 'pop', crest: 'none', speed: s.speed });
+    ev.emit({ type: 'callout', text: 'RAIL SWITCH', value: worth });
+  }
+  const switching = s.grindSwitchT > 0;
+  s.grindKick = dampRate(s.grindKick, s.grindSmith ? s.grindSide : 0, GRIND.smithRate, dt);
+
+  // ---- balance (the hop is airborne: nothing moves it)
+  if (!switching) {
+    // (locked in, the bike has found its groove: the balance is that much calmer)
+    const live = (s.grindSmith ? GRIND.smithLive : 1) * lerp(1, GRIND.tuckLive, s.tuck)
+      * (1 + GRIND.balSpeedLive * invLerp(GRIND.balSpeedFrom, GRIND.balSpeedFull, s.speed))
+      * (1 - GRIND.balLockCalm * Math.min(1, s.grindSweetT / GRIND.lockTime));
+    const wake = smoothstep(GRIND.balGrace, GRIND.balGrace + GRIND.balRamp, s.railT) * (1 - s.grindCalm / GRIND.switchCalm);
+    const w0 = (Math.PI * 2) / GRIND.balPeriod[0], w1 = (Math.PI * 2) / GRIND.balPeriod[1];
+    const wander = GRIND.balDrift * (0.7 * Math.sin(w0 * s.railT + s.grindPhase) + 0.3 * Math.sin(w1 * s.railT + s.grindPhase * 1.7));
+    // near the edge a push back against the lean is worth more: a late save is still a save
+    const push = steer * GRIND.balControl * (steer * s.grindBalance < 0 ? 1 + GRIND.balCounter * smoothstep(GRIND.balCounterFrom, 1, Math.abs(s.grindBalance)) : 1);
+    // near centre the bike barely falls (the wander is all there is to hold); further out it goes in earnest
+    const fall = GRIND.balFall * s.grindBalance * lerp(GRIND.balFallCentre, 1, smoothstep(GRIND.sweet * 0.6, 0.75, Math.abs(s.grindBalance)));
+    s.grindBalanceV += ((wander + fall) * live * wake + push - GRIND.balDamp * s.grindBalanceV) * dt;
+    s.grindBalance += s.grindBalanceV * dt;
+    if (Math.abs(s.grindBalance) >= 1) {
+      // pegged: it hangs there for a moment (a push back still saves it), then the bike slips off
+      s.grindBalance = Math.sign(s.grindBalance);
+      if (s.grindBalanceV * s.grindBalance > 0) s.grindBalanceV = 0;
+      s.grindEdgeT += dt;
+    } else s.grindEdgeT = 0;
+    // the sweet spot: held, it locks in; left, the hold drains (a blip outside it costs a little, not everything)
+    // (it only counts once the balance is alive: nothing is earned in the latch's moment of grace)
+    if (Math.abs(s.grindBalance) < GRIND.sweet) s.grindSweetT = Math.min(GRIND.perfectTime + 0.4, s.grindSweetT + dt * wake);
+    else s.grindSweetT = Math.max(0, s.grindSweetT - dt * GRIND.sweetDecay);
+  }
+  const lockAll = grindLock(s.grindSweetT);
+  const lock = Math.min(1, lockAll), perfect = Math.max(0, lockAll - 1);
+  const tier = s.grindSweetT >= GRIND.perfectTime ? 2 : s.grindSweetT >= GRIND.lockTime ? 1 : 0;
+  if (tier > s.grindTier) {
+    s.grindTier = tier;
+    const kind = tier === 2 ? 'perfectGrind' : 'lockedIn', base = tier === 2 ? SCORE.perfectGrind : SCORE.lockedIn;
+    const worth = repeatWorth(s, kind, base);
+    lineAction(s, kind, base, ev, false);
+    addFlow(s, FLOW.gain.lockedIn, ev);
+    ev.emit({ type: 'callout', text: tier === 2 ? 'PERFECT' : 'LOCKED IN', value: worth });
+  } else if (s.grindSweetT <= 0) s.grindTier = 0;
+
+  // ---- speed: the rail's own slope, the tuck driving down it, the lock's ramp; the soft cap as on the ground
+  const ty = rh.ty * dir;
+  const slopePull = -G * ty;
+  // (the tuck's drive and the lock's fade out over the last `GRIND.capFade` m/s below the soft cap:
+  // they take the bike up to it, only the rail's own slope takes it past)
+  const cap = speedCap(s);
+  const drive = (GRIND.tuckAccel * s.tuck + GRIND.lockAccel * lock + GRIND.perfectAccel * perfect) * (1 - invLerp(cap - GRIND.capFade, cap, s.speed));
+  let a = slopePull * (1 + GRIND.crouchGain * s.tuck) - GRIND.friction + drive;
+  const over = s.speed - cap;
+  if (over > 0) a -= PHYS.softCapDrag * over * over;
+  s.speed += a * dt;
+  const remaining = dir > 0 ? r.length - s.railS : s.railS;
+  const smith = s.grindSmith && !switching;
+  const pay = smith ? GRIND.smithScore : 1;
+  lineTick(s, smith ? 'smith' : 'grind', SCORE.grindPerS * (s.speed / 20) * pay * (1 + GRIND.lockScore * lock + GRIND.perfectScore * perfect), dt);
+  addFlow(s, FLOW.gain.grindPerS * pay * dt, ev);
+  // stone joints under the tyres: the merlons' gaps, a parapet's coping stones. The knees take them.
+  s.merlonAcc += s.speed * dt;
+  if (s.merlonAcc > (r.merlon ? GRIND.merlonPitch : GRIND.jointPitch)) {
+    s.merlonAcc = 0;
+    if (!switching) s.squashV += GRIND.jointKick;
+    if (r.merlon) ev.emit({ type: 'merlon' });
+  }
+  s.shake = Math.max(s.shake, 0.15);
+  const leave = (vx: number, vy: number, vz: number, popped: boolean, endPop: boolean) => {
+    s.vx = vx; s.vy = vy; s.vz = vz;
+    s.mode = 'air';
+    s.airT = 0; s.popped = popped; s.coyote = popped ? PHYS.coyote : 0;
+    s.entrySpeed = Math.hypot(vx, vz); s.takeoffZ = s.z; s.takeoffX = s.x; s.takeoffMode = 'grind';
+    s.rail = null;
+    ev.emit({ type: 'unlatch', endPop });
+  };
+  const exitTo = (up: number, add: number) => {
+    const tx = rh.tx * dir, tz = rh.tz * dir;
+    const aim = steer * GRIND.exitAim;
+    const c = Math.cos(-aim), sn = Math.sin(-aim);
+    const ex = tx * c + tz * sn, ez = -tx * sn + tz * c;
+    const v = s.speed + add;
+    leave(ex * v, rh.ty * dir * v + up, ez * v, up > 0, add > 0);
+    s.coyote = PHYS.coyote;
+  };
+  // Space: pop off the rail, A / D aiming the exit. In the last metres of the rail it is an End Pop.
+  if (s.lightBuffer > 0 && s.railT > 0.08) {
+    s.lightBuffer = 0;
+    const endPop = remaining < Math.max(GRIND.endPopDist, s.speed * GRIND.endPopTime);
+    if (endPop) {
+      lineAction(s, 'endPop', SCORE.endPop, ev);
+      ev.emit({ type: 'callout', text: 'END POP', value: SCORE.endPop });
+      s.squashV -= PHYS.suspPop * 0.6;
+    }
+    exitTo(GRIND.exitUp + (endPop ? GRIND.endPopUp : 0), endPop ? GRIND.endPopSpeed : 0);
+    ev.emit({ type: 'pop', crest: 'none', speed: s.speed });
+    return;
+  }
+  // The balance is gone: the bike slips off the side it fell to, down to the deck or the meadow.
+  // It keeps its speed and its line (the score so far stays in hand); the drop is never a bail.
+  if (s.grindEdgeT >= GRIND.tipGrace) {
+    const side = Math.sign(s.grindBalance);
+    const tx = rh.tx * dir, tz = rh.tz * dir;
+    const v = s.speed * GRIND.tipKeep;
+    // On the merlons with a large turret close ahead, a slip to either side would carry the bike
+    // into the drum before the rider could do anything about it. There it goes off to the
+    // wall-walk whichever way the balance went, wide enough to pass behind the turret (the same
+    // way out as the step-off further down).
+    // And the rail runs over the crown of every slim watch turret: over one, or about to be, the
+    // slip waits the moment it takes to be past it (dropping onto its drum is the same bail).
+    // Nor does it slip in the last second of a rail: what lies past a rail's end (an aqueduct's
+    // gap) is met off the end of the rail, with the pop still in hand, not from the deck beside it.
+    let toWalk = false, wait = remaining < s.speed * GRIND.tipEndLook;
+    if (r.merlon) {
+      const along = Math.sign(rh.tz * dir) || -1;
+      for (const c of course.colliders) {
+        if (c.name !== 'turret' && c.name !== 'watch') continue;
+        const ahead = (c.z - s.z) * along;
+        if (Math.abs(c.x - s.x) > c.r + 2.5) continue;
+        // (the drop is still to come: a drum whose top is below the rail here may not be by the time the bike reaches it)
+        if (c.name === 'turret') { if (ahead > 0 && ahead <= c.r + s.speed * GRIND.tipTurretLook) toWalk = true; }
+        else if (ahead > -(c.r + 0.6) && ahead < c.r + s.speed * GRIND.tipWatchLook) wait = true;
+      }
+    }
+    if (!wait || toWalk) {
+      // right of travel is (-tz, tx)
+      if (toWalk) leave(GRIND.walkOut, rh.ty * dir * v + GRIND.walkUp, tz * v, false, false);
+      else leave(tx * v - tz * side * GRIND.tipOut, rh.ty * dir * v + GRIND.tipUp, tz * v + tx * side * GRIND.tipOut, false, false);
+      s.railLock = Math.max(s.railLock, GRIND.tipLock);
+      s.immune = Math.max(s.immune, 0.6);
+      s.softLand = true;
+      s.lean = (toWalk ? 1 : side) * 0.25;
+      ev.emit({ type: 'callout', text: 'SLIPPED OFF' });
+      return;
+    }
+  }
+  if (s.speed < GRIND.dropSpeed) {
+    exitTo(0.5, 0);
+    return;
+  }
+  // A large turret stands where this stretch of parapet ends, and a rail's end throws the rider
+  // straight on: into the drum, a bail every time. Step off ahead of it instead, onto the wall-walk
+  // behind the merlons, early enough to pass behind the turret (forgiving, like the wall ride's
+  // kick-off from the face below).
+  if (r.merlon) {
+    const along = Math.sign(rh.tz * dir) || -1;
+    const look = s.speed * GRIND.turretLook;
+    for (const c of course.colliders) {
+      if (c.name !== 'turret') continue;
+      const ahead = (c.z - s.z) * along;
+      if (ahead <= 0 || ahead > c.r + look || s.y > c.y1 || Math.abs(c.x - s.x) > c.r + 1) continue;
+      const v = s.speed;
+      s.vx = GRIND.walkOut; s.vz = along * v; s.vy = GRIND.walkUp;
+      s.mode = 'air';
+      s.airT = 0; s.popped = false; s.coyote = 0;
+      s.entrySpeed = v; s.takeoffZ = s.z; s.takeoffX = s.x; s.takeoffMode = 'grind';
+      s.rail = null;
+      s.railLock = GRIND.walkLock;
+      s.immune = Math.max(s.immune, 0.6);
+      ev.emit({ type: 'unlatch', endPop: false });
+      ev.emit({ type: 'callout', text: 'STEP OFF' });
+      return;
+    }
+  }
+  s.railS += dir * s.speed * dt;
+  if (s.railS < 0 || s.railS > r.length) {
+    course.railPoint(r, s.railS, rh);
+    exitTo(0.4, 0);
+    return;
+  }
+  course.railPoint(r, s.railS, rh);
+  s.x = rh.px; s.y = rh.py; s.z = rh.pz;
+  s.vx = rh.tx * dir * s.speed; s.vy = rh.ty * dir * s.speed; s.vz = rh.tz * dir * s.speed;
+  s.heading = Math.atan2(-s.vx, -s.vz);
+  s.pitch = Math.atan2(s.vy, Math.hypot(s.vx, s.vz));
+  // the bike is seen to tip with the balance
+  s.lean = s.grindBalance * GRIND.leanShow;
+}
+
+// ---------------------------------------------------------------- wall ride
+/**
+ * Onto the rampart: airborne beside the wall, moving into it at a shallow angle and fast enough.
+ * The side-on speed is not thrown away: it carries the bike up the face.
+ */
+function tryWall(s: RiderState, ctx: SimContext): boolean {
+  const course = ctx.course;
+  if (!course.wallAt(s.z) || !course.wallAt(s.z - 6)) return false;
+  const hs = Math.hypot(s.vx, s.vz);
+  if (hs < WALL.entrySpeed) return false;
+  const dist = WALL_X - s.x;
+  if (dist < -0.2 || dist > WALL.entryDist) return false;
+  const h = s.y - course.wallBase(s.z);
+  if (h < WALL.entryMin || h > WALL.yMax + 2) return false;
+  // a hop aimed at the wall is taken however it arrives (it may already have brushed the face)
+  const seek = s.wallSeek > 0;
+  if (s.vx <= (seek ? -1 : 0)) return false;
+  const ang = Math.atan2(s.vx, -s.vz);
+  if (ang > (seek ? WALL.seekAngle : WALL.angleMax)) return false;
+  if (!seek && ang < WALL.angleMin * (ctx.pure ? 1 : 0.5)) return false;
+  s.wallSeek = 0;
+  s.softLand = false;
+  if (landTricks(s, ctx.ev) === 'crash' && s.immune <= 0) { doBail(s, ctx, 'trick'); return true; }
+  s.mode = 'wall';
+  s.wallT = 0;
+  // a low entry is lifted into the rideable band, above the rubble plinth
+  const lift = Math.min(WALL.entryLiftMax, s.vx * WALL.entryLiftK);
+  const need = h < WALL.yMin + 0.8 ? Math.sqrt(2 * G * 0.6 * (WALL.yMin + 0.8 - h)) : 0;
+  s.vy = Math.min(9, Math.max(s.vy + lift * 0.5, lift, need));
+  s.vx = Math.max(s.vx, 0);
+  // the tyres cross what is left of the gap at the speed they came in with
+  s.wallIn = clamp(Math.max(s.vx, (dist + 1.45) / WALL.plantTime), 7, 20);
+  s.speed = hs;
+  s.vx = 0;
+  s.vz = -hs;
+  s.squashV += 5;
+  ctx.ev.emit({ type: 'wallStart' });
+  ctx.ev.emit({ type: 'callout', text: 'WALL RIDE' });
+  return true;
+}
+
+/** A large turret, or the wall's end, close enough ahead that the ride has to come off the face. */
+function wallBlocked(s: RiderState, course: Course, look: number) {
+  if (!course.wallAt(s.z - look)) return true;
+  for (const c of course.colliders) {
+    if (c.name !== 'turret') continue;
+    const dz = s.z - c.z;
+    if (dz > 0 && dz < c.r + look && s.y < c.y1) return true;
+  }
+  return false;
+}
+
+function wall(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
+  const ev = ctx.ev;
+  const course = ctx.course;
+  s.wallT += dt;
+  const heavy = inp.heavy > 0.5;
+  // Speed is hold: the faster the bike, the longer the face carries it before gravity is whole again.
+  const hold = lerp(WALL.holdSlow, WALL.holdFast, invLerp(WALL.holdSlowSpeed, WALL.holdFastSpeed, s.speed));
+  const gScale = lerp(WALL.gravStart, 1, Math.min(1, s.wallT / hold));
+  // steering into the wall climbs it, away drops down it, harder the faster the bike
+  s.vy += (clamp(inp.steer, -1, 1) * WALL.steerVert * Math.min(1.4, s.speed / WALL.steerSpeed) - G * gScale - (heavy ? WALL.heavyDrop : 0)) * dt;
+  // height is energy: a climb is paid for in speed and a drop down the face pays it back, with interest
+  const v0 = Math.max(s.speed, 6);
+  const drag = WALL.dragConst + PHYS.dragUpright * WALL.dragK * flowDraft(s) * (heavy ? 0.6 : 1) * s.speed * s.speed;
+  s.speed = Math.max(0, s.speed - (drag + ((s.vy > 0 ? WALL.climbCost : WALL.dropGain) * G * s.vy) / v0) * dt);
+  s.z -= s.speed * dt;
+  s.y += s.vy * dt;
+  s.vz = -s.speed; s.vx = 0;
+  s.heading = 0;
+  const base = wallFoot(course, s.z);
+  let h = s.y - base;
+  // the merlon tops are as high as the face goes
+  const top = MERLON_H - WALL.crownLip;
+  // The line swells out round each slim watch turret engaged in the wall, and back onto the face.
+  // `bump` is the same swell for the tyres: how far the turret's own stone stands proud of the
+  // face at this height, eased in and out so they roll up onto the drum and off it again.
+  const stone = wallStoneX(course, s.z, h);
+  let swell = 0, bump = 0, slope = 0, gap = 0, watchNear = false;
+  for (const c of course.colliders) {
+    if (c.name !== 'watch') continue;
+    const dz = s.z - c.z;
+    if (dz > -1 && dz < c.r + 2 + s.speed * 0.6) watchNear = true;
+    if (dz > 14 || dz < -14) continue;
+    swell = Math.max(swell, (WATCH_OUT + 0.2) * Math.exp(-(dz * dz) / (2 * 2.3 * 2.3)));
+    const R = c.r * profile(WALL.watchProfile, s.y - (c.y0 + 2));
+    const proud = stone - (c.x - R);
+    if (proud <= 0) continue;
+    // The swell is sized for the wheels, not the bike's middle: over the drum's crown both tyres
+    // touch it, a wheelbase apart, and the crown itself stands in the gap between them.
+    const half = PHYS.wheelOffset;
+    const drumAt = (d: number) => (d < R && d > -R ? Math.max(0, stone - c.x + Math.sqrt(R * R - d * d)) : 0);
+    const sg = Math.max(WALL.watchSigmaMin, WALL.watchSigma * R, WALL.watchSigmaV * s.speed);
+    let b = Math.max(0, proud - (R - Math.sqrt(Math.max(0, R * R - half * half)))) * Math.exp(-(dz * dz) / (2 * sg * sg));
+    const sl = (b * dz) / (sg * sg); // d(bump) per metre of travel (travel is -z: rising on the way in)
+    // each wheel sits `lever` further out or in than the middle as the bike points along its line;
+    // neither is ever inside the drum's stone
+    const lever = sl * half * WALL.yawFollow;
+    const front = drumAt(dz - half), rear = drumAt(dz + half);
+    b = Math.max(b, front - lever, rear + lever);
+    if (b > bump) { bump = b; slope = sl; gap = Math.min(b + lever - front, b - lever - rear); }
+  }
+  s.x = dampRate(s.x, WALL_X - WALL.faceGap - swell, WALL.faceRate, dt);
+  // Render: where the stone under the tyres is, as an offset toward +X from the sim's line. The
+  // tyres close on it at the speed the bike came in with, easing into the contact, then stay planted.
+  const want = stone - bump - WALL.faceSkin - s.x;
+  if (s.wallIn > 0) {
+    const left = want - s.wallFace;
+    s.wallFace = Math.min(want, s.wallFace + Math.min(s.wallIn, 1 + left * 28) * dt);
+    if (want - s.wallFace < 0.004) s.wallIn = 0;
+  } else s.wallFace = want;
+  // tyres on stone (the face, the postern's surround, the crown of a drum), or in the air on the
+  // way onto one of them
+  const plain = WALL_X + profile(WALL.faceProfile, h);
+  const lift = plain - stone, full = plain - (WALL_X + WALL.doorFace);
+  const air = Math.max(gap, lift > 0 ? Math.min(lift, Math.max(0, full - lift)) : 0);
+  s.wallGrip = s.wallIn > 0 ? 0 : 1 - smoothstep(WALL.gripNear, WALL.gripFar, air);
+  // and the bike points along its line as that swells out and back (+ = nose away from the wall);
+  // only the entry is eased, a lag here would swing a wheel into the drum
+  const yawT = Math.atan(slope) * WALL.yawFollow;
+  s.wallYaw = s.wallT < 0.2 ? dampRate(s.wallYaw, yawT, 30, dt) : yawT;
+  s.wallH = h;
+  s.pitch = dampRate(s.pitch, Math.atan2(s.vy, Math.max(s.speed, 4)), 12, dt);
+  // the sim's lean only feeds the camera's roll here; the bank itself is `wallBank`
+  s.lean = dampRate(s.lean, 1, 10, dt);
+  lineTick(s, 'wall', SCORE.wallPerS, dt);
+  addFlow(s, FLOW.gain.wallPerS * dt, ev);
+  s.shake = Math.max(s.shake, 0.1);
+  trickInput(s, inp);
+
+  const leave = (vxOut: number, vyAdd: number) => {
+    s.mode = 'air';
+    s.vx = vxOut; s.vy += vyAdd;
+    s.airT = 0; s.popped = true; s.coyote = 0;
+    s.entrySpeed = s.speed;
+    s.takeoffZ = s.z; s.takeoffX = s.x; s.takeoffMode = 'wall';
+    s.lean = -0.25;
+    s.predLand.valid = false;
+    // the first moment off the face is never a bail (a watch turret's drum may be right there)
+    s.immune = Math.max(s.immune, 0.35);
+    ev.emit({ type: 'wallEnd', crown: false });
+  };
+  // far enough ahead that the kick clears a large turret's drum
+  const blocked = wallBlocked(s, course, WALL.kickLookMin + s.speed * WALL.kickLook);
+  // Rampart Crown: ridden all the way up the face, the bike hops the merlons onto the wall-walk,
+  // far enough in to land clear of the watch turrets' drums. Never into a large turret: short of
+  // one, the ride holds the merlon line.
+  if (h >= top) {
+    if (s.vy > -0.5 && !blocked) {
+      s.mode = 'air';
+      s.y = base + top;
+      s.vx = WALL.crownIn; s.vy = WALL.crownUp;
+      s.airT = 0; s.popped = true; s.coyote = 0;
+      s.entrySpeed = s.speed;
+      s.takeoffZ = s.z; s.takeoffX = s.x; s.takeoffMode = 'wall';
+      s.lean = 0.2;
+      s.predLand.valid = false;
+      s.railLock = Math.max(s.railLock, 1.2);
+      s.immune = Math.max(s.immune, 1.2);
+      s.crownT = 0;
+      s.squashV -= PHYS.suspPop * 0.7;
+      lineAction(s, 'crown', SCORE.crown, ev);
+      ev.emit({ type: 'wallEnd', crown: true });
+      ev.emit({ type: 'callout', text: 'RAMPART CROWN', value: SCORE.crown });
+      return;
+    }
+    h = top; s.y = base + top; s.vy = Math.min(s.vy, 0);
+  }
+  // Space: kick out off the face with a whip
+  if (s.lightBuffer > 0 && s.wallT > 0.1) {
+    s.lightBuffer = 0;
+    s.speed += WALL.kickBoost;
+    s.vz = -s.speed;
+    s.wallKickT = WALL.kickShow;
+    s.squashV -= PHYS.suspPop * 0.8;
+    leave(-WALL.kickOut, WALL.kickUp);
+    ev.emit({ type: 'pop', crest: 'none', speed: s.speed });
+    return;
+  }
+  // turrets / wall end ahead: auto kick-off (forgiving)
+  if (blocked) {
+    s.wallKickT = WALL.kickShow * 0.6;
+    leave(-WALL.kickOut * WALL.kickAuto, WALL.kickUp * 0.7);
+    s.immune = Math.max(s.immune, 0.6);
+    ctx.ev.emit({ type: 'callout', text: 'KICK OFF' });
+    return;
+  }
+  // too low or too slow: the bike peels off the face (pushing off harder if a tower stands just ahead)
+  if ((h < WALL.yMin - 0.15 && s.vy <= 0) || s.speed < 8) {
+    const tower = wallBlocked(s, course, 3 + s.speed * 2);
+    if (tower || watchNear) {
+      s.immune = Math.max(s.immune, 0.6);
+      leave(-WALL.kickOut * (tower ? WALL.kickAuto : 0.8), 1.5);
+    } else leave(-2.5, 0);
+  }
+}
+
+// ---------------------------------------------------------------- bail
+export function doBail(s: RiderState, ctx: SimContext, reason = 'crash') {
+  const ev = ctx.ev;
+  s.bailReason = reason;
+  endDrift(s, ev, 'air');
+  s.mode = 'bail';
+  s.bailT = 0;
+  s.shake = 0.8;
+  s.rail = null;
+  resetTricks(s.trick);
+  addFlow(s, -BAIL.flowLoss, ev);
+  loseLine(s, ev);
+  ev.emit({ type: 'bail' });
+  ev.emit({ type: 'callout', text: 'BAIL' });
+  s.entrySpeed = s.speed;
+}
+
+function bail(s: RiderState, ctx: SimContext, dt: number) {
+  const course = ctx.course;
+  s.bailT += dt;
+  // tumble: slide to a stop along the ground
+  s.speed = Math.max(0, s.speed - 18 * dt);
+  const fx = fwdX(s.heading), fz = fwdZ(s.heading);
+  s.x += fx * s.speed * dt; s.z += fz * s.speed * dt;
+  course.groundAt(s.x, s.z, s.y + 0.5, hit);
+  if (s.y > hit.h) { s.vy -= G * dt; s.y = Math.max(hit.h, s.y + s.vy * dt); } else s.y = hit.h;
+  s.trick.roll = s.bailT * 9;
+  s.lean = Math.sin(s.bailT * 11) * 0.8;
+  if (s.bailT >= 0.8) respawn(s, ctx);
+}
+
+function respawn(s: RiderState, ctx: SimContext) {
+  const course = ctx.course;
+  let spot = s.safe.length ? s.safe[s.safe.length - 1] : null;
+  for (let i = s.safe.length - 1; i >= 0; i--) {
+    const p = s.safe[i];
+    if (Math.hypot(p.x - s.x, p.z - s.z) >= BAIL.respawnBack) { spot = p; break; }
+  }
+  if (!spot) spot = { x: course.start.x, y: 0, z: course.start.z, heading: course.start.heading, speed: 0 };
+  const x = Math.max(course.boundsX[0] + 30, spot.x);
+  s.x = x; s.z = spot.z;
+  course.groundAt(s.x, s.z, 1e9, hit);
+  s.y = hit.h;
+  s.nx = hit.nx; s.ny = hit.ny; s.nz = hit.nz;
+  s.heading = spot.heading;
+  s.speed = Math.max(BAIL.respawnSpeedMin, BAIL.respawnSpeedFrac * s.entrySpeed);
+  s.mode = 'ground';
+  s.immune = BAIL.immunity;
+  resetTricks(s.trick);
+  s.lean = 0;
+  s.landedT = 0;
+  s.squash = 0; s.squashV = 0; s.whip = 0; s.drifting = false; s.driftAngle = 0;
+  s.grindKick = 0; s.softLand = false;
+  s.safe.length = Math.max(0, s.safe.indexOf(spot));
+  ctx.ev.emit({ type: 'respawn' });
+}
+
+// ---------------------------------------------------------------- features & collisions
+function features(s: RiderState, ctx: SimContext, px: number, py: number, pz: number, inp: InputFrame, dt: number) {
+  const course = ctx.course;
+  const ev = ctx.ev;
+  // gates (swept across the gate plane)
+  for (const g of course.gates) {
+    if (!(pz > g.z && s.z <= g.z)) continue;
+    const inside = Math.abs(s.x - g.x) < g.halfW && s.y < g.y + 19;
+    if (!inside) {
+      if (g.chain === s.gateLastChain) s.gateChain = 0;
+      continue;
+    }
+    if (g.finish) {
+      if (!s.finished) {
+        s.finished = true;
+        bankLine(s, ev);
+        ev.emit({ type: 'finish', time: s.runTime, score: s.score });
+      }
+      continue;
+    }
+    if (g.chain === s.gateLastChain && g.index === s.gateChain) s.gateChain++;
+    else s.gateChain = g.index === 0 ? 1 : 1;
+    s.gateLastChain = g.chain;
+    s.boostT = GATES.boostTime;
+    s.capBoostT = GATES.capTime;
+    s.gatesPassed++;
+    addFlow(s, FLOW.gain.gate, ev);
+    lineAction(s, 'gate', SCORE.gateBase * s.gateChain, ev);
+    ev.emit({ type: 'gate', index: s.gateChain - 1, chain: g.chain });
+  }
+  // wind rings
+  for (const r of course.rings) {
+    if (!(pz > r.z && s.z <= r.z)) continue;
+    const d = Math.hypot(s.x - r.x, s.y + 0.9 - r.y);
+    if (d > r.r + GATES.ringRadius * 0.4) continue;
+    s.ringChain = r.chain === s.gateLastChain ? s.ringChain + 1 : 1;
+    s.ringsPassed++;
+    const hs = Math.hypot(s.vx, s.vz) || 1;
+    s.vx += (s.vx / hs) * GATES.ringBoost; s.vz += (s.vz / hs) * GATES.ringBoost;
+    s.speed += GATES.ringBoost;
+    addFlow(s, FLOW.gain.ring, ev);
+    lineAction(s, 'ring', SCORE.ringBase * s.ringChain, ev);
+    ev.emit({ type: 'ring', index: r.index, chain: r.chain });
+  }
+  // threads
+  if (s.speed > SCORE.threadSpeed && (s.mode === 'ground' || s.mode === 'air')) {
+    for (const c of course.colliders) {
+      if (!c.thread) continue;
+      const dz = Math.abs(s.z - c.z);
+      if (dz > 6) continue;
+      const r = c.kind === 'cyl' ? c.r : c.halfX;
+      const d = c.kind === 'cyl' ? Math.hypot(s.x - c.x, s.z - c.z) - r : Math.abs(s.x - c.x) - c.halfX;
+      if (d > 0 && d < SCORE.threadDist + 0.35 && s.y < c.y1) {
+        const last = threadCooldown.get(c) ?? -9;
+        if (s.t - last > 2) {
+          threadCooldown.set(c, s.t);
+          lineAction(s, 'thread', SCORE.thread, ev);
+          ev.emit({ type: 'thread' });
+          ev.emit({ type: 'callout', text: 'THREAD' });
+        }
+      }
+    }
+  }
+  // bounds
+  const [bx0, bx1] = course.boundsX;
+  if ((s.x < bx0 || s.x > bx1) && s.immune <= 0) doBail(s, ctx, 'bounds');
+  if (s.y < course.hf.heightAt(s.x, s.z) - 6 && s.mode !== 'grind') doBail(s, ctx, 'under');
+}
+
+function collisions(s: RiderState, ctx: SimContext) {
+  if (s.mode === 'grind' || s.mode === 'wall') return;
+  const course = ctx.course;
+  course.collide(s.x, s.y, s.z, 0.35, ch);
+  if (!ch.hit) return;
+  const vn = -(s.vx * ch.nx + s.vz * ch.nz);
+  // a hop aimed at the rampart may brush the wall or a watch turret's drum on its way onto the face
+  const seeking = s.wallSeek > 0 && (ch.wall || ch.collider?.name === 'watch');
+  if (vn > BAIL.headOnSpeed && s.immune <= 0 && !seeking) {
+    // glancing blows at speed along the wall are slides, not bails
+    const hs = Math.hypot(s.vx, s.vz) || 1;
+    if (vn / hs > 0.45) {
+      doBail(s, ctx, ch.wall ? 'wall' : ch.collider ? ch.collider.name : 'collide');
+      return;
+    }
+  }
+  s.x += ch.nx * ch.depth;
+  s.z += ch.nz * ch.depth;
+  if (vn > 0) {
+    s.vx += ch.nx * vn; s.vz += ch.nz * vn;
+    const hs = Math.hypot(s.vx, s.vz);
+    s.speed = hs;
+    if (hs > 0.5 && s.mode === 'ground') s.heading = Math.atan2(-s.vx, -s.vz);
+  }
+}

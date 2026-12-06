@@ -1,0 +1,197 @@
+// Keyboard + gamepad -> one InputFrame per sim tick (edge flags latched until consumed).
+import { KEYS, PAD, type Action } from '../config/controls';
+import { emptyInput, type InputFrame } from '../sim/RiderState';
+
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+/** Stick axis with the deadzone cut out and rescaled, so the whole throw is usable. */
+const axis = (v: number) => {
+  const a = Math.abs(v);
+  return a <= PAD.deadzone ? 0 : Math.sign(v) * Math.min(1, (a - PAD.deadzone) / (1 - PAD.deadzone));
+};
+const trigger = (v: number | undefined) => {
+  const t = v ?? 0;
+  return t <= PAD.triggerDeadzone ? 0 : clamp01((t - PAD.triggerDeadzone) / (1 - PAD.triggerDeadzone));
+};
+
+/** A trigger's travel 0..1; some pads report digital triggers, pressed with no travel, which read as fully in. */
+const travel = (b: GamepadButton | undefined) => (b ? Math.max(clamp01(b.value), b.pressed ? 1 : 0) : 0);
+
+/** Standard-mapping button indices the visualizer draws (17, share, only on pads that report it). */
+const STD = {
+  a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, view: 8, menu: 9, l3: 10, r3: 11,
+  up: 12, down: 13, left: 14, right: 15, guide: 16, share: 17,
+} as const;
+/** Every digital button the visualizer draws (all of STD). */
+export type PadButton = keyof typeof STD;
+const BUTTONS = Object.keys(STD) as PadButton[];
+
+/** The pad as it is right now, raw (before deadzones): what the HUD's input visualizer draws. */
+export interface PadView {
+  connected: boolean;
+  /** Sticks, -1..1 (y down, as the Gamepad API reports it). */
+  lx: number; ly: number; rx: number; ry: number;
+  /** Analog triggers, 0..1. */
+  lt: number; rt: number;
+  /** Digital buttons, held right now. */
+  btn: Record<PadButton, boolean>;
+}
+
+export class Input {
+  private down = new Set<string>();
+  private pressed = new Set<Action>();
+  private released = new Set<Action>();
+  private actionsByCode = new Map<string, Action[]>();
+  private padPrev = new Map<string, boolean>();
+  /** Right stick (the rider's weight): when it was last pulled down, and a flick-hop waiting to be let go. */
+  private weightDownAt = -1e9;
+  private flickHeld = false;
+  /** Scripted override for verification drives. */
+  scripted: Partial<Record<Action, boolean>> | null = null;
+  scriptedSteer = 0;
+  anyInput = false;
+  onAction: ((a: Action) => void) | null = null;
+  /** Filled by readPad(); one object, rewritten in place every frame. */
+  readonly padView: PadView = {
+    connected: false, lx: 0, ly: 0, rx: 0, ry: 0, lt: 0, rt: 0,
+    btn: Object.fromEntries(BUTTONS.map((k) => [k, false])) as Record<PadButton, boolean>,
+  };
+
+  constructor() {
+    for (const [a, codes] of Object.entries(KEYS)) {
+      for (const c of codes) {
+        const arr = this.actionsByCode.get(c) ?? [];
+        arr.push(a as Action);
+        this.actionsByCode.set(c, arr);
+      }
+    }
+    addEventListener('keydown', (e) => {
+      const acts = this.actionsByCode.get(e.code);
+      if (acts && (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Backspace')) e.preventDefault();
+      if (e.repeat) return;
+      this.down.add(e.code);
+      this.anyInput = true;
+      if (acts) for (const a of acts) { this.pressed.add(a); this.onAction?.(a); }
+    });
+    addEventListener('keyup', (e) => {
+      this.down.delete(e.code);
+      const acts = this.actionsByCode.get(e.code);
+      if (acts) for (const a of acts) this.released.add(a);
+    });
+    addEventListener('blur', () => this.down.clear());
+  }
+
+  held(a: Action): boolean {
+    if (this.scripted && this.scripted[a] !== undefined) return !!this.scripted[a];
+    for (const c of KEYS[a]) if (this.down.has(c)) return true;
+    return this.padHeld(a);
+  }
+
+  private pad(): Gamepad | null {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const p of pads) if (p && p.connected) return p;
+    return null;
+  }
+
+  private padHeld(a: Action): boolean {
+    const p = this.pad();
+    if (!p) return false;
+    if (a === 'light' && this.flickHeld) return true;
+    const ids = (PAD as unknown as Record<string, readonly number[] | number | undefined>)[a];
+    if (Array.isArray(ids)) return ids.some((i) => p.buttons[i]?.pressed);
+    return false;
+  }
+
+  /** Poll gamepad edges (call once per rendered frame). */
+  pollPad() {
+    const p = this.pad();
+    if (!p) return;
+    // Weight stick: pulled down is the crouch (see frame()); flicked up out of it is the hop, a
+    // press now and its release on the next poll, so a long pull pops higher than a quick down-up.
+    const wy = p.axes[PAD.weightAxes[1]] ?? 0;
+    const now = performance.now();
+    // (the edge loop below turns `flickHeld` into the press and the release)
+    if (this.flickHeld) this.flickHeld = false;
+    else if (wy > PAD.weightDown) this.weightDownAt = now;
+    else if (wy < -PAD.weightUp && now - this.weightDownAt < PAD.flickWindow) {
+      this.weightDownAt = -1e9;
+      this.flickHeld = true;
+    }
+    for (const a of ['light', 'trick', 'style', 'restart', 'backToGate', 'camera', 'hud', 'pause'] as Action[]) {
+      const now = this.padHeld(a);
+      const was = this.padPrev.get(a) ?? false;
+      if (now && !was) { this.pressed.add(a); this.anyInput = true; this.onAction?.(a); }
+      if (!now && was) this.released.add(a);
+      this.padPrev.set(a, now);
+    }
+    // menus: d-pad or the left stick (never a held input in a run: the triggers are the bike)
+    const sy = p.axes[PAD.steerAxes[1]] ?? 0;
+    const menu = { up: !!p.buttons[PAD.menuUp]?.pressed || sy < -0.6, down: !!p.buttons[PAD.menuDown]?.pressed || sy > 0.6 };
+    for (const a of ['up', 'down'] as const) {
+      const was = this.padPrev.get('menu:' + a) ?? false;
+      if (menu[a] && !was) this.onAction?.(a);
+      this.padPrev.set('menu:' + a, menu[a]);
+    }
+  }
+
+  /** Snapshot the first connected pad into `padView` (raw values, no allocation). */
+  readPad(): PadView {
+    const v = this.padView, p = this.pad();
+    v.connected = !!p;
+    if (!p) {
+      v.lx = v.ly = v.rx = v.ry = v.lt = v.rt = 0;
+      for (const k of BUTTONS) v.btn[k] = false;
+      return v;
+    }
+    const ax = p.axes, bt = p.buttons;
+    v.lx = ax[PAD.steerAxes[0]] ?? 0; v.ly = ax[PAD.steerAxes[1]] ?? 0;
+    v.rx = ax[PAD.weightAxes[0]] ?? 0; v.ry = ax[PAD.weightAxes[1]] ?? 0;
+    v.lt = travel(bt[PAD.brakeButton]); v.rt = travel(bt[PAD.pedalButton]);
+    for (const k of BUTTONS) v.btn[k] = !!bt[STD[k]]?.pressed;
+    return v;
+  }
+
+  consumePressed(a: Action) {
+    const v = this.pressed.has(a);
+    this.pressed.delete(a);
+    return v;
+  }
+
+  /** Build the frame for one sim tick; edges are consumed by the first tick that sees them. */
+  frame(out: InputFrame = emptyInput()): InputFrame {
+    const p = this.pad();
+    let steer = (this.held('right') ? 1 : 0) - (this.held('left') ? 1 : 0);
+    let up = this.held('up') ? 1 : 0, down = this.held('down') ? 1 : 0;
+    let heavy = this.held('heavy') ? 1 : 0;
+    // in the air the same two keys lean the bike: W nose down, S nose up
+    let pitch = down - up;
+    if (p) {
+      const sx = axis(p.axes[PAD.steerAxes[0]] ?? 0), sy = axis(p.axes[PAD.steerAxes[1]] ?? 0);
+      if (sx !== 0) steer = Math.sign(sx) * Math.pow(Math.abs(sx), PAD.steerCurve);
+      if (sy !== 0) pitch = sy; // stick back = nose up
+      up = Math.max(up, trigger(p.buttons[PAD.pedalButton]?.value));
+      down = Math.max(down, trigger(p.buttons[PAD.brakeButton]?.value));
+      // weight stick pulled down, or still on its way up into a flick: the crouch
+      const wy = p.axes[PAD.weightAxes[1]] ?? 0;
+      if (wy > PAD.weightDown || this.flickHeld || performance.now() - this.weightDownAt < PAD.flickWindow * 0.6) heavy = 1;
+    }
+    if (this.scripted) steer += this.scriptedSteer;
+    out.steer = Math.max(-1, Math.min(1, steer));
+    out.up = up; out.down = down; out.heavy = heavy;
+    out.pitch = Math.max(-1, Math.min(1, pitch));
+    out.light = this.held('light');
+    out.trick = this.held('trick');
+    out.style = this.held('style');
+    out.lightPressed = this.pressed.has('light');
+    out.lightReleased = this.released.has('light');
+    out.trickPressed = this.pressed.has('trick');
+    out.stylePressed = this.pressed.has('style');
+    this.pressed.delete('light'); this.pressed.delete('trick'); this.pressed.delete('style');
+    this.released.delete('light'); this.released.delete('trick'); this.released.delete('style');
+    return out;
+  }
+
+  /** Synthesise an edge (verification scripts). */
+  press(a: Action) { this.pressed.add(a); this.anyInput = true; }
+  release(a: Action) { this.released.add(a); }
+}

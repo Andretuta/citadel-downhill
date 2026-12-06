@@ -1,0 +1,61 @@
+// Default bindings (GAME_DESIGN §2.2). Codes are KeyboardEvent.code values.
+//
+// Keyboard: W pedals (nothing pedals for you), S brakes and, with A / D, kicks the rear out into a
+// slide. Shift is the attack stance: crouch to pump a back-side, stand tall into the next face.
+// Space is the hop (hold to preload, let go to pop) and, held in the air, the cape. E + a direction
+// is the trick in hand, F + a direction flies a spin or a flip. In the air W / S lean the bike
+// nose down / nose up to meet the landing.
+export const KEYS = {
+  left: ['KeyA', 'ArrowLeft'],
+  right: ['KeyD', 'ArrowRight'],
+  up: ['KeyW', 'ArrowUp'],
+  down: ['KeyS', 'ArrowDown'],
+  heavy: ['ShiftLeft', 'ShiftRight'],
+  light: ['Space'],
+  trick: ['KeyE'],
+  style: ['KeyF'],
+  restart: ['KeyR'],
+  backToGate: ['Backspace'],
+  camera: ['KeyC'],
+  hud: ['KeyH'],
+  pause: ['Escape'],
+  confirm: ['Enter', 'Space'],
+} as const;
+
+export type Action = keyof typeof KEYS;
+
+/**
+ * Gamepad, standard mapping. Triggers are the bike: RT pedals and LT brakes (and slides), both
+ * analog. The left stick steers and, in the air, leans. LB or B crouches (pump / attack stance),
+ * A hops and glides, X is the trick button and Y the style button (spins, flips, the bell).
+ * The right stick is the rider's weight: pull it down to crouch and preload, flick it up to hop.
+ */
+export const PAD = {
+  light: [0],
+  heavy: [4, 1],
+  trick: [2],
+  style: [3],
+  restart: [8],
+  pause: [9],
+  camera: [10],
+  backToGate: [14],
+  hud: [15],
+  /** Analog triggers (button index; `.value` is the travel). */
+  pedalButton: 7,
+  brakeButton: 6,
+  /** Menus: d-pad up / down. */
+  menuUp: 12,
+  menuDown: 13,
+  /** Sticks: [x, y] axis indices. */
+  steerAxes: [0, 1],
+  weightAxes: [2, 3],
+  /** Stick deadzone, and the response curve's exponent (1 = linear; above 1 is finer near centre). */
+  deadzone: 0.16,
+  steerCurve: 1.4,
+  /** Trigger travel below this is rest. */
+  triggerDeadzone: 0.06,
+  /** Right stick: past `weightDown` (pulled back) is the crouch; a flick up past `weightUp` within `flickWindow` ms of it is the hop. */
+  weightDown: 0.5,
+  weightUp: 0.35,
+  flickWindow: 220,
+} as const;

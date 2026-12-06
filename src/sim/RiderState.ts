@@ -1,0 +1,347 @@
+// Deterministic rider state (pure data, no three imports).
+import type { Rail } from '../world/types';
+import { DRIFT, GRIND, WALL } from '../config/tuning';
+
+export interface InputFrame {
+  steer: number; // -1 left .. +1 right
+  up: number; // pedal (W / RT), 0..1
+  down: number; // brake / slide (S / LT), 0..1
+  /** Fore-aft lean in the air: -1 nose down .. +1 nose up. The keyboard mirrors S - W; a pad uses the stick. */
+  pitch: number;
+  heavy: number; // crouch / pump / attack stance, 0..1
+  light: boolean;
+  lightPressed: boolean;
+  lightReleased: boolean;
+  trick: boolean;
+  trickPressed: boolean;
+  style: boolean;
+  stylePressed: boolean;
+}
+
+export const emptyInput = (): InputFrame => ({
+  steer: 0, up: 0, down: 0, pitch: 0, heavy: 0, light: false, lightPressed: false, lightReleased: false,
+  trick: false, trickPressed: false, style: false, stylePressed: false,
+});
+
+export type Mode = 'ground' | 'air' | 'grind' | 'wall' | 'bail';
+
+export type TrickName =
+  | 'Barspin' | 'Tailwhip' | 'Tabletop' | 'X-up' | '360' | '720' | '1080' | 'Backflip' | 'Frontflip'
+  | 'Double Backflip' | 'Double Frontflip' | 'Banner' | 'Manual';
+
+export interface TrickState {
+  /** The bar / frame / hold trick in hand (E), or the Banner. Rotations run beside it. */
+  name: TrickName | null;
+  t: number;
+  dur: number; // 0 = hold trick
+  dir: number;
+  /** Visual rotations (radians). `yaw` and `pitch` are the flown spin and flip angles. */
+  yaw: number;
+  pitch: number;
+  roll: number;
+  fork: number;
+  frame: number;
+  arms: number;
+  /** Flown rotations (F + direction): rate (rad/s) and the whole turn each is committed to (rad). */
+  yawV: number;
+  yawGoal: number;
+  pitchV: number;
+  pitchGoal: number;
+  /** Body english for the rig, 0..1: hands off the bars, feet off the pedals, curled in. */
+  hands: number;
+  feet: number;
+  curl: number;
+  /** A buffered press waiting for a free hand: 1 = trick (E), 2 = style (F), and the seconds it has left. */
+  queued: number;
+  queuedT: number;
+  done: TrickName[];
+  pending: { name: TrickName; score: number }[];
+}
+
+export interface LineState {
+  open: boolean;
+  sum: number;
+  kinds: Set<string>;
+  idle: number;
+  mult: number;
+  repeats: Map<string, number>;
+  total: number;
+}
+
+export interface RiderState {
+  t: number;
+  mode: Mode;
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  /** Heading: forward = (-sin h, 0, -cos h). Positive turns left. */
+  heading: number;
+  speed: number;
+  lean: number; // + = right
+  pitch: number; // + = nose up (visual)
+  nx: number; ny: number; nz: number; // ground normal
+  stone: boolean;
+  tuck: number;
+  heavyHeld: number;
+  heavyReleaseT: number;
+  lightBuffer: number;
+  coyote: number;
+  airT: number;
+  popped: boolean;
+  crest: 'none' | 'pop' | 'perfect';
+  apexIn: number; // predicted time to next crest apex (s), Infinity if none
+  sinceApex: number;
+  meanSlope: number;
+  relSlopePrev: number;
+  carveCharge: number;
+  carveSign: number;
+  sinceLeanFlip: number;
+  pumpStreak: number;
+  pumpPhase: number; // accumulates while pumping a face
+  pumpGood: number;
+  rollerHigh: number;
+  slide: number;
+  /** Smoothed handlebar command (-1..1) and the path curvature it asks for (1/m, + = right). */
+  steerCmd: number;
+  curv: number;
+  /** Bunny-hop preload: Space pressed on the ground and still held (seconds compressed). */
+  preloadArmed: boolean;
+  preload: number;
+  /** Suspension: compression (0 sagged, 1 bottomed, below 0 topped out) and its rate (1/s). */
+  squash: number;
+  squashV: number;
+  braking: boolean;
+  /** Brake lever as held (0..1); `braking` is the lever past its bite point outside a slide. */
+  brakeLever: number;
+  pedaling: boolean;
+  pedalPhase: number;
+  wheelSpin: number;
+  steerAngle: number;
+  // power-slide (DRIFT in tuning)
+  drifting: boolean;
+  /** +1 sliding through a right-hand turn, -1 left. */
+  driftDir: number;
+  /** Signed slip angle (rad): the bike's body yaws to heading - driftAngle, so the rear kicks out. */
+  driftAngle: number;
+  driftT: number;
+  /** 0..DRIFT.chargeCap, built while the slide is held; spent on the release boost. */
+  driftCharge: number;
+  /** Cosmetic: counts down from DRIFT.boostShow after a release boost. */
+  driftBoostT: number;
+  // air
+  /** There is no glide (flight is ballistic). `gliding` stays false and `glideCharge` full: the cape, audio and wind still read them. */
+  glideCharge: number;
+  gliding: boolean;
+  entrySpeed: number;
+  diving: boolean;
+  trimPitch: number;
+  /** Lean input held through the take-off (the pedal or brake key): ignored in the air until let go. -1, 0, +1. */
+  pitchLatch: number;
+  /** Air body-english: -1 whipped left .. +1 right, following the steer. */
+  whip: number;
+  predLand: { t: number; x: number; y: number; z: number; nx: number; ny: number; nz: number; valid: boolean };
+  // grind
+  rail: Rail | null;
+  railS: number;
+  railDir: number;
+  railT: number;
+  merlonAcc: number;
+  magnet: number; // 0..1 chalk line visibility
+  magnetRail: Rail | null;
+  magnetS: number;
+  /** Seconds for which the grind magnet ignores rails (after stepping off one on purpose). */
+  railLock: number;
+  /** Balance on the rail: -1 tipping off to the left of travel .. +1 to the right, and its rate (1/s). */
+  grindBalance: number;
+  grindBalanceV: number;
+  /** Seconds held inside the sweet spot (it drains outside it): GRIND.lockTime is LOCKED IN, perfectTime PERFECT. */
+  grindSweetT: number;
+  /** The best lock announced on this hold: 0 none, 1 locked in, 2 perfect. */
+  grindTier: number;
+  /** Seconds pegged at +-1: past GRIND.tipGrace the bike slips off. */
+  grindEdgeT: number;
+  /** Smith / Feeble held (E), the side the frame is kicked to (+1 right: Smith, -1 left: Feeble), and the kick as drawn (-1..1). */
+  grindSmith: boolean;
+  grindSide: number;
+  grindKick: number;
+  /** Rail switch (F): seconds left of the hop, of its cooldown, and of the calm it leaves in the balance. */
+  grindSwitchT: number;
+  grindSwitchCd: number;
+  grindCalm: number;
+  /** Phase of this grind's wander (from the rail and where it was latched): deterministic, different every rail. */
+  grindPhase: number;
+  /** Slipped off a rail: the drop that follows is a hard landing at worst, never a bail. */
+  softLand: boolean;
+  // wall
+  wallT: number;
+  wallH: number;
+  wallFromRamp: number;
+  lastRamp: number;
+  /** Bank onto the face, 0 upright .. 1 tyres on the stone: a spring (WALL.bankOmega*), with its rate. */
+  wallBank: number;
+  wallBankV: number;
+  /** Render: how far toward +X of the sim's line the stone the tyres ride on is (m), and the line's yaw (rad). */
+  wallFace: number;
+  wallYaw: number;
+  /** Cosmetic: counts down from WALL.kickShow after a Space kick-out. */
+  wallKickT: number;
+  /** Lateral speed (m/s) the tyres are still closing on the stone with after an entry; 0 once planted. */
+  wallIn: number;
+  /** Seconds left in which a hop aimed at the rampart is taken onto it however it arrives. */
+  wallSeek: number;
+  /** Seconds since a Rampart Crown hop. */
+  crownT: number;
+  /** 1 while the tyres are on stone, 0 while they arc through the air round a watch turret. */
+  wallGrip: number;
+  // bail
+  bailT: number;
+  bailReason: string;
+  immune: number;
+  safe: { x: number; y: number; z: number; heading: number; speed: number }[];
+  // flow & scoring
+  flow: number;
+  tier: number;
+  line: LineState;
+  score: number;
+  gateChain: number;
+  gateLastChain: number;
+  ringChain: number;
+  boostT: number;
+  capBoostT: number;
+  trick: TrickState;
+  manual: boolean;
+  draft: boolean;
+  shadowed: boolean;
+  takeoffZ: number;
+  takeoffX: number;
+  takeoffMode: Mode;
+  stillness: number;
+  distance: number;
+  bellT: number;
+  shake: number;
+  landedT: number;
+  landGrade: string;
+  finished: boolean;
+  started: boolean;
+  runTime: number;
+  zone: number;
+  splits: number[];
+  gatesPassed: number;
+  ringsPassed: number;
+}
+
+export function createRiderState(x: number, y: number, z: number, heading: number): RiderState {
+  return {
+    t: 0, mode: 'ground', x, y, z, vx: 0, vy: 0, vz: 0, heading, speed: 0, lean: 0, pitch: 0,
+    nx: 0, ny: 1, nz: 0, stone: false, tuck: 0, heavyHeld: 0, heavyReleaseT: 9, lightBuffer: 0, coyote: 0,
+    airT: 0, popped: false, crest: 'none', apexIn: Infinity, sinceApex: 9, meanSlope: 0, relSlopePrev: 0,
+    carveCharge: 0, carveSign: 0, sinceLeanFlip: 9, pumpStreak: 0, pumpPhase: 0, pumpGood: 0, rollerHigh: 0, slide: 0,
+    steerCmd: 0, curv: 0, preloadArmed: false, preload: 0, squash: 0, squashV: 0, braking: false, brakeLever: 0, pedaling: false, pedalPhase: 0, wheelSpin: 0, steerAngle: 0,
+    drifting: false, driftDir: 0, driftAngle: 0, driftT: 0, driftCharge: 0, driftBoostT: 0,
+    glideCharge: 1.6, gliding: false, entrySpeed: 0, diving: false, trimPitch: 0, pitchLatch: 0, whip: 0,
+    predLand: { t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0, valid: false },
+    rail: null, railS: 0, railDir: 1, railT: 0, merlonAcc: 0, magnet: 0, magnetRail: null, magnetS: 0, railLock: 0,
+    grindBalance: 0, grindBalanceV: 0, grindSweetT: 0, grindTier: 0, grindEdgeT: 0, grindSmith: false, grindSide: 1, grindKick: 0,
+    grindSwitchT: 0, grindSwitchCd: 0, grindCalm: 0, grindPhase: 0, softLand: false,
+    wallT: 0, wallH: 0, wallFromRamp: 9, lastRamp: 9, wallBank: 0, wallBankV: 0, wallFace: 0, wallYaw: 0, wallKickT: 0, wallIn: 0, wallSeek: 0, crownT: 9, wallGrip: 0,
+    bailT: 0, bailReason: '', immune: 0, safe: [],
+    flow: 0, tier: 0,
+    line: { open: false, sum: 0, kinds: new Set(), idle: 0, mult: 1, repeats: new Map(), total: 0 },
+    score: 0, gateChain: 0, gateLastChain: -1, ringChain: 0, boostT: 0, capBoostT: 0,
+    trick: {
+      name: null, t: 0, dur: 0, dir: 1, yaw: 0, pitch: 0, roll: 0, fork: 0, frame: 0, arms: 0,
+      yawV: 0, yawGoal: 0, pitchV: 0, pitchGoal: 0, hands: 0, feet: 0, curl: 0, queued: 0, queuedT: 0, done: [], pending: [],
+    },
+    manual: false, draft: false, shadowed: false, takeoffZ: 0, takeoffX: 0, takeoffMode: 'ground', stillness: 0,
+    distance: 0, bellT: 9, shake: 0, landedT: 9, landGrade: '', finished: false, started: false, runTime: 0,
+    zone: 0, splits: [], gatesPassed: 0, ringsPassed: 0,
+  };
+}
+
+/** Snapshot copy for render interpolation (only continuous fields). */
+export interface RiderSnapshot {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  heading: number; lean: number; pitch: number; speed: number;
+  tuck: number; pedalPhase: number; wheelSpin: number; steerAngle: number;
+  nx: number; ny: number; nz: number;
+  trickYaw: number; trickPitch: number; trickRoll: number; trickFork: number; trickFrame: number; arms: number;
+  /** Wall ride: bank 0 upright .. 1 on the face, 0/1 riding it, the +X offset to the stone (m), the line's yaw, the kick-out whip (1 -> 0). */
+  wallRoll: number; wallOn: number; wallFace: number; wallYaw: number; wallKick: number;
+  /** 1 tyres on stone, 0 in the air round a turret. */
+  wallGrip: number;
+  /** Power-slide: signed slip angle (rad), 0/1 drifting, charge, and the release-boost flash (1 -> 0). */
+  driftAngle: number; drift: number; driftCharge: number; driftBoost: number;
+  /** Suspension compression, air whip (-1..1), 0/1 airborne, 0/1 pedalling, 0/1 manual, 0..1 slide. */
+  squash: number; whip: number; air: number; pedal: number; manual: number; slide: number;
+  /** Trick body english, 0..1: hands off, feet off, curled. */
+  trickHands: number; trickFeet: number; trickCurl: number;
+  /** The rider's own inputs, for the body: handlebar command (-1 left .. +1 right) and the brake lever (0..1, straight braking only). */
+  steer: number; brake: number;
+  /**
+   * Rail: 0/1 grinding, the balance (-1 left .. +1 right), the frame's kick across the coping
+   * (-1 Feeble .. +1 Smith), the rail switch's hop (0 -> 1 -> 0) and its whip (0 -> 1 -> 0 -> -1 -> 0),
+   * and the lock (0 .. 1 locked in .. 2 perfect).
+   */
+  grind: number; grindBal: number; grindKick: number; grindHop: number; grindWhip: number; grindLock: number;
+}
+
+export const emptySnapshot = (): RiderSnapshot => ({
+  x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, heading: 0, lean: 0, pitch: 0, speed: 0, tuck: 0, pedalPhase: 0,
+  wheelSpin: 0, steerAngle: 0, nx: 0, ny: 1, nz: 0, trickYaw: 0, trickPitch: 0, trickRoll: 0, trickFork: 0, trickFrame: 0, arms: 0,
+  wallRoll: 0, wallOn: 0, wallFace: 0, wallYaw: 0, wallKick: 0, wallGrip: 0,
+  driftAngle: 0, drift: 0, driftCharge: 0, driftBoost: 0,
+  squash: 0, whip: 0, air: 0, pedal: 0, manual: 0, slide: 0, trickHands: 0, trickFeet: 0, trickCurl: 0,
+  steer: 0, brake: 0, grind: 0, grindBal: 0, grindKick: 0, grindHop: 0, grindWhip: 0, grindLock: 0,
+});
+
+export function snapshot(s: RiderState, o: RiderSnapshot) {
+  o.x = s.x; o.y = s.y; o.z = s.z; o.vx = s.vx; o.vy = s.vy; o.vz = s.vz;
+  o.heading = s.heading; o.lean = s.lean; o.pitch = s.pitch; o.speed = s.speed; o.tuck = s.tuck;
+  o.pedalPhase = s.pedalPhase; o.wheelSpin = s.wheelSpin; o.steerAngle = s.steerAngle;
+  o.nx = s.nx; o.ny = s.ny; o.nz = s.nz;
+  o.trickYaw = s.trick.yaw; o.trickPitch = s.trick.pitch; o.trickRoll = s.trick.roll; o.trickFork = s.trick.fork; o.trickFrame = s.trick.frame; o.arms = s.trick.arms;
+  o.wallRoll = s.wallBank; o.wallOn = s.mode === 'wall' ? 1 : 0; o.wallFace = s.wallFace; o.wallYaw = s.wallYaw;
+  o.wallKick = s.wallKickT > 0 ? s.wallKickT / WALL.kickShow : 0;
+  o.wallGrip = s.mode === 'wall' ? s.wallGrip : 0;
+  o.driftAngle = s.driftAngle; o.drift = s.drifting ? 1 : 0; o.driftCharge = s.driftCharge;
+  o.driftBoost = s.driftBoostT > 0 ? s.driftBoostT / DRIFT.boostShow : 0;
+  o.squash = s.squash; o.whip = s.whip; o.air = s.mode === 'air' ? 1 : 0; o.pedal = s.pedaling ? 1 : 0;
+  o.manual = s.manual ? 1 : 0; o.slide = s.slide;
+  o.trickHands = s.trick.hands; o.trickFeet = s.trick.feet; o.trickCurl = s.trick.curl;
+  o.steer = s.mode === 'ground' ? s.steerCmd : 0;
+  o.brake = s.mode === 'ground' && s.braking ? s.brakeLever : 0;
+  const rail = s.mode === 'grind';
+  o.grind = rail ? 1 : 0; o.grindBal = rail ? s.grindBalance : 0; o.grindKick = s.grindKick;
+  // (shaped here, not in the rig: both are 0 at either end of the hop, so a frame interpolated
+  // across its last tick never shows the bike back at the top of it)
+  const hop = rail && s.grindSwitchT > 0 ? 1 - s.grindSwitchT / GRIND.switchTime : 0;
+  o.grindHop = Math.sin(Math.PI * hop); o.grindWhip = Math.sin(2 * Math.PI * hop);
+  o.grindLock = rail ? grindLock(s.grindSweetT) : 0;
+  return o;
+}
+
+/** The lock a hold in the sweet spot has earned: 0 .. 1 at LOCKED IN .. 2 at PERFECT. */
+export function grindLock(sweetT: number) {
+  const lock = Math.min(1, Math.max(0, sweetT / GRIND.lockTime));
+  const perfect = Math.min(1, Math.max(0, (sweetT - GRIND.lockTime) / (GRIND.perfectTime - GRIND.lockTime)));
+  return lock + perfect;
+}
+
+const lerpA = (a: number, b: number, t: number) => {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+};
+
+export function lerpSnapshot(a: RiderSnapshot, b: RiderSnapshot, t: number, o: RiderSnapshot) {
+  for (const k in o) {
+    const key = k as keyof RiderSnapshot;
+    if (key === 'heading' || key === 'pedalPhase' || key === 'wheelSpin' || key === 'trickYaw' || key === 'trickPitch' || key === 'trickRoll' || key === 'trickFork' || key === 'trickFrame') {
+      o[key] = lerpA(a[key], b[key], t);
+    } else {
+      o[key] = a[key] + (b[key] - a[key]) * t;
+    }
+  }
+  return o;
+}

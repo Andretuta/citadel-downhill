@@ -1,0 +1,1160 @@
+{
+  "coordinateSystem": "Three.js, metres, +X rider right, +Y up, -Z forward; positions XYZ",
+  "triangles": 160460,
+  "meshCount": 15,
+  "primitives": 35,
+  "bytes": 7934916,
+  "bounds": {
+    "min": [
+      -0.32760283,
+      0.0,
+      -0.87
+    ],
+    "max": [
+      0.32760283,
+      1.74493098,
+      0.87
+    ],
+    "size": [
+      0.65520567,
+      1.74493098,
+      1.74000001
+    ]
+  },
+  "materials": [
+    "Bike_FrameCobalt",
+    "Bike_TireGum",
+    "Bike_TireTread",
+    "Bike_MetalAlloy",
+    "Bike_DarkTrim",
+    "Rider_SuitWhite",
+    "Rider_Skin",
+    "Rider_Hair",
+    "Rider_Boots",
+    "Rider_HairCap"
+  ],
+  "wheelRadius": 0.35,
+  "wheelbase": 1.04,
+  "crankRadius": 0.17,
+  "wheelAndCrankAxisLocal": [
+    1,
+    0,
+    0
+  ],
+  "spokesPerWheel": 24,
+  "pedalPlatformTopAboveSpindle": 0.0066,
+  "steeringAxisLocal": [
+    0.0,
+    0.95105654,
+    0.309017
+  ],
+  "headAngleDegrees": 72,
+  "rig": {
+    "nodes": {
+      "BikeRoot": {
+        "parent": null,
+        "local": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "FrameGroup": {
+        "parent": "BikeRoot",
+        "local": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.0,
+          0.0,
+          -0.0
+        ]
+      },
+      "ForkGroup": {
+        "parent": "FrameGroup",
+        "local": [
+          0.0,
+          0.86699998,
+          -0.347
+        ],
+        "world": [
+          0.0,
+          0.86699998,
+          -0.347
+        ]
+      },
+      "FrontWheel": {
+        "parent": "ForkGroup",
+        "local": [
+          0.0,
+          -0.51699996,
+          -0.17299998
+        ],
+        "world": [
+          0.0,
+          0.34999999,
+          -0.51999998
+        ]
+      },
+      "RearWheel": {
+        "parent": "FrameGroup",
+        "local": [
+          0.0,
+          0.34999999,
+          0.51999998
+        ],
+        "world": [
+          0.0,
+          0.34999999,
+          0.51999998
+        ]
+      },
+      "CrankGroup": {
+        "parent": "FrameGroup",
+        "local": [
+          0.0,
+          0.28,
+          0.06
+        ],
+        "world": [
+          0.0,
+          0.28,
+          0.06
+        ]
+      },
+      "RiderRoot": {
+        "parent": "BikeRoot",
+        "local": [
+          0.0,
+          1.03900003,
+          0.22
+        ],
+        "world": [
+          0.0,
+          1.03900003,
+          0.22
+        ]
+      },
+      "Pelvis": {
+        "parent": "RiderRoot",
+        "local": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.0,
+          1.03900003,
+          0.22
+        ]
+      },
+      "Torso": {
+        "parent": "Pelvis",
+        "local": [
+          0.0,
+          0.15351844,
+          -0.09209809
+        ],
+        "world": [
+          0.0,
+          1.19251847,
+          0.12790191
+        ]
+      },
+      "Head": {
+        "parent": "Torso",
+        "local": [
+          0.0,
+          0.28072143,
+          -0.28213564
+        ],
+        "world": [
+          0.0,
+          1.4732399,
+          -0.15423372
+        ]
+      },
+      "PedalLeft": {
+        "parent": "CrankGroup",
+        "local": [
+          -0.133,
+          -0.16420738,
+          -0.04399924
+        ],
+        "world": [
+          -0.133,
+          0.11579262,
+          0.01600076
+        ]
+      },
+      "ThighL": {
+        "parent": "Pelvis",
+        "local": [
+          -0.091,
+          0.0,
+          0.0
+        ],
+        "world": [
+          -0.091,
+          1.03900003,
+          0.22
+        ]
+      },
+      "ShinL": {
+        "parent": "ThighL",
+        "local": [
+          -0.02973709,
+          -0.39819109,
+          -0.2681801
+        ],
+        "world": [
+          -0.12073708,
+          0.64080894,
+          -0.0481801
+        ]
+      },
+      "BootL": {
+        "parent": "ShinL",
+        "local": [
+          -0.01226292,
+          -0.44401634,
+          0.14418086
+        ],
+        "world": [
+          -0.133,
+          0.19679262,
+          0.09600076
+        ]
+      },
+      "UpperArmL": {
+        "parent": "Torso",
+        "local": [
+          -0.167,
+          0.23758793,
+          -0.20506105
+        ],
+        "world": [
+          -0.167,
+          1.4301064,
+          -0.07715914
+        ]
+      },
+      "ForearmL": {
+        "parent": "UpperArmL",
+        "local": [
+          -0.1143938,
+          -0.32774436,
+          -0.08231437
+        ],
+        "world": [
+          -0.2813938,
+          1.10236204,
+          -0.15947351
+        ]
+      },
+      "PedalRight": {
+        "parent": "CrankGroup",
+        "local": [
+          0.133,
+          0.16420737,
+          0.04399924
+        ],
+        "world": [
+          0.133,
+          0.44420737,
+          0.10399923
+        ]
+      },
+      "ThighR": {
+        "parent": "Pelvis",
+        "local": [
+          0.091,
+          0.0,
+          0.0
+        ],
+        "world": [
+          0.091,
+          1.03900003,
+          0.22
+        ]
+      },
+      "ShinR": {
+        "parent": "ThighR",
+        "local": [
+          0.03912335,
+          -0.24053454,
+          -0.41469687
+        ],
+        "world": [
+          0.13012335,
+          0.79846549,
+          -0.19469687
+        ]
+      },
+      "BootR": {
+        "parent": "ShinR",
+        "local": [
+          0.00287665,
+          -0.27325809,
+          0.37869611
+        ],
+        "world": [
+          0.133,
+          0.5252074,
+          0.18399924
+        ]
+      },
+      "UpperArmR": {
+        "parent": "Torso",
+        "local": [
+          0.167,
+          0.23758793,
+          -0.20506105
+        ],
+        "world": [
+          0.167,
+          1.4301064,
+          -0.07715914
+        ]
+      },
+      "ForearmR": {
+        "parent": "UpperArmR",
+        "local": [
+          0.1143938,
+          -0.32774436,
+          -0.08231437
+        ],
+        "world": [
+          0.2813938,
+          1.10236204,
+          -0.15947351
+        ]
+      },
+      "CapeAnchorLeft": {
+        "parent": "Torso",
+        "local": [
+          -0.12899999,
+          0.30898225,
+          -0.18590191
+        ],
+        "world": [
+          -0.12899999,
+          1.50150073,
+          -0.058
+        ]
+      },
+      "CapeAnchorCenter": {
+        "parent": "Torso",
+        "local": [
+          0.0,
+          0.31087172,
+          -0.1979019
+        ],
+        "world": [
+          0.0,
+          1.50339019,
+          -0.07
+        ]
+      },
+      "CapeAnchorRight": {
+        "parent": "Torso",
+        "local": [
+          0.12899999,
+          0.30911219,
+          -0.18590191
+        ],
+        "world": [
+          0.12899999,
+          1.50163066,
+          -0.058
+        ]
+      }
+    },
+    "limbs": {
+      "Left": {
+        "thigh": 0.4810000092406522,
+        "shin": 0.4670000156911787,
+        "upperArm": 0.35676037698816215,
+        "forearmToWrist": 0.21627678846181472,
+        "forearmToGrip": 0.2780416088188862,
+        "gripWorld": [
+          -0.27700001,
+          1.01999998,
+          -0.42500001
+        ],
+        "gripInFork": [
+          -0.27700001,
+          0.153,
+          -0.07800001
+        ],
+        "gripInForearm": [
+          0.00439379,
+          -0.08236206,
+          -0.2655265
+        ],
+        "wristInForearm": [
+          0.0013938,
+          -0.05736208,
+          -0.20852649
+        ],
+        "pedalSpindleWorld": [
+          -0.133,
+          0.11579262,
+          0.01600076
+        ],
+        "ankleFromSpindle": [
+          0.0,
+          0.081,
+          0.08
+        ],
+        "ballContactInBoot": [
+          0.0,
+          -0.0744,
+          -0.08
+        ],
+        "kneeWorld": [
+          -0.12073708,
+          0.64080894,
+          -0.0481801
+        ]
+      },
+      "Right": {
+        "thigh": 0.48099999828889906,
+        "shin": 0.46700000469544645,
+        "upperArm": 0.35676037698816215,
+        "forearmToWrist": 0.21627678846181472,
+        "forearmToGrip": 0.2780416088188862,
+        "gripWorld": [
+          0.27700001,
+          1.01999998,
+          -0.42500001
+        ],
+        "gripInFork": [
+          0.27700001,
+          0.153,
+          -0.07800001
+        ],
+        "gripInForearm": [
+          -0.00439379,
+          -0.08236206,
+          -0.2655265
+        ],
+        "wristInForearm": [
+          -0.0013938,
+          -0.05736208,
+          -0.20852649
+        ],
+        "pedalSpindleWorld": [
+          0.133,
+          0.44420737,
+          0.10399923
+        ],
+        "ankleFromSpindle": [
+          0.0,
+          0.08100003,
+          0.08000001
+        ],
+        "ballContactInBoot": [
+          0.0,
+          -0.07440004,
+          -0.08000001
+        ],
+        "kneeWorld": [
+          0.13012335,
+          0.79846549,
+          -0.19469687
+        ]
+      }
+    }
+  },
+  "vertexAO": {
+    "attribute": "COLOR_0",
+    "raysPerVertex": 40,
+    "tint": "cool contact shadow"
+  },
+  "skin": {
+    "name": "RiderIK",
+    "jointCount": 15,
+    "meshes": [
+      "RiderClothingAndArms",
+      "Rider_TShirt",
+      "Rider_Trousers"
+    ],
+    "restRotations": "identity; inverse bind matrices in metres"
+  },
+  "verification": {
+    "freshBlenderImport": true,
+    "namedPivotsChecked": 25,
+    "hierarchyAndLocalPositionsChecked": true,
+    "boundsCheckedOnEvaluatedMeshes": true,
+    "allPrimitivesHaveColor0": true,
+    "normalizedSkinWeights": true,
+    "exportedStrandTriangles": 103302,
+    "exportedCapTriangles": 794,
+    "strandTriangleCrossings": {
+      "skin, ears and kit": 0,
+      "eyes, lids and brows": 0,
+      "shirt": 0
+    },
+    "strandContract": {
+      "fibres": 7064,
+      "segments": [
+        6,
+        8
+      ],
+      "vertices": 117430,
+      "triangles": 103302,
+      "uv0AcrossAlongCrossNormalTangent": true,
+      "minimumAcrossDot": 0.9999661146064233,
+      "maximumWidthErrorRelative": 0.0011008228903734985,
+      "maximumUnitLengthError": 0.006375335159221618,
+      "minimumNormalOutwardDot": 0.01740486188021701,
+      "minimumTangentAlongFibre": 0.6011740757457202,
+      "maximumUv0VsColor0G": 0.001953154802777135,
+      "headCentreInHeadNode": [
+        0.0,
+        0.15509796142578125,
+        -0.06640501320362091
+      ],
+      "occlusionRange": [
+        0.058823529411764705,
+        1.0
+      ],
+      "meanOcclusion": 0.32745722524724785
+    },
+    "fileBytesBudget": 9000000,
+    "allMapsEmbedded": true,
+    "jointReach": {
+      "engine": "Three.js GLTFLoader and SkinnedMesh",
+      "crankSamplesPerLeg": 73,
+      "steeringDegrees": [
+        -20,
+        20
+      ],
+      "steeringSamplesPerArm": 41,
+      "crouchDepthsMetres": [
+        0,
+        0.045
+      ],
+      "combinedPoses": 5986,
+      "maximumHipToAnkle": 0.8536752796577379,
+      "maximumShoulderToWrist": 0.5243541671796542,
+      "maximumShoulderToGrip": 0.5789476730940885,
+      "maximumContactErrorMetres": 7.48634337854881e-09,
+      "evaluatedSkinVertices": 61068,
+      "measuredSoleClearanceMetres": {
+        "Left": -3.5762786829152127e-11,
+        "Right": -7.48634338375298e-09
+      },
+      "lockAttributes": {
+        "locks": {
+          "vertices": 117430,
+          "triangles": 103302,
+          "distinctLockIds": 179,
+          "minimumOcclusion": 0.058823529411764705,
+          "tangentChecks": 103302,
+          "tangentsAlongFibre": 103301,
+          "leastTangentDotFibre": 0.5807208602136121,
+          "fibres": 7064,
+          "rings": 58715,
+          "minimumAcrossDot": 0.9999661146064233,
+          "maximumWidthError": 0.0011008228903734985,
+          "minimumOutwardDot": 0.16766160321074267,
+          "maximumUnitError": 0.006375335159221618
+        },
+        "cap": {
+          "vertices": 446,
+          "triangles": 794,
+          "distinctLockIds": 1,
+          "minimumOcclusion": 0.05000381475547418,
+          "tangentChecks": 0,
+          "tangentsAlongFibre": 0,
+          "leastTangentDotFibre": 1
+        }
+      },
+      "gamePose": {
+        "engine": "RiderView.pose",
+        "poses": 5986,
+        "tuck": [
+          0,
+          0.5
+        ],
+        "maximumSoleErrorMetres": 7.48634337854881e-09,
+        "maximumGripErrorMetres": 1.4142135758410577e-08,
+        "strandShader": {
+          "Rider_Hair": {
+            "exportedMaterial": "Rider_Hair",
+            "runtimeMaterial": "Rider_Hair",
+            "marschnerStrandShader": true,
+            "vertices": 117430
+          },
+          "Rider_HairCap": {
+            "exportedMaterial": "Rider_HairCap",
+            "runtimeMaterial": "Rider_HairCap",
+            "marschnerStrandShader": false,
+            "runtime": "dark fallback for an unknown material name",
+            "vertices": 446
+          }
+        }
+      }
+    }
+  },
+  "surfaceMaps": {
+    "Rider_Boots": {
+      "albedo": "map_leather",
+      "normal": "map_leather_n"
+    },
+    "Bike_FrameCobalt": {
+      "metallicRoughness": "map_cobalt_orm"
+    },
+    "Bike_TireGum": {
+      "albedo": "map_canvas",
+      "normal": "map_canvas_n"
+    },
+    "Bike_TireTread": {
+      "albedo": "map_gravel",
+      "normal": "map_gravel_n"
+    },
+    "Rider_SuitWhite": {
+      "albedo": "map_weave",
+      "normal": "map_weave_n"
+    }
+  },
+  "bikeFit": {
+    "saddleRiseMetres": 0.08,
+    "spineForwardDegrees": 40.75520314189691,
+    "leftPedalClock": "5:30",
+    "rightPedalClock": "11:30",
+    "restLeftLegExtension": 0.8990740340261782,
+    "bottomDeadCenterLegExtension": 0.899578203208815
+  },
+  "surfaceMapBake": {
+    "resolution": [
+      1024,
+      1024
+    ],
+    "method": "procedural combed fibres, shared by the pigment and flow maps",
+    "gradientSRGB": [
+      "#4E3119",
+      "#8C5C2E",
+      "#C99352"
+    ],
+    "alpha": "opaque",
+    "uvSets": {
+      "0": "across each blade, root to tip",
+      "1": "pigment lookup",
+      "2": "flow lookup, U along the fibre"
+    }
+  },
+  "anatomy": {
+    "source": "base_male_cc0.blend",
+    "object": "GEO-body_male_realistic",
+    "license": "CC0 1.0",
+    "sourceVertices": 10582,
+    "sourcePolygons": 10590,
+    "standingHeight": 1.689961,
+    "pose": "dual-quaternion armature with length-weighted corrective smoothing",
+    "standingRigBones": 45,
+    "garments": {
+      "trousers": {
+        "shellVertices": 3661,
+        "shellQuads": 3592,
+        "finishedFaces": 4982
+      },
+      "tee": {
+        "shellVertices": 2256,
+        "shellQuads": 2156,
+        "finishedFaces": 3156
+      }
+    },
+    "clothSimulation": {
+      "solver": "position-based dynamics, colour-batched Gauss-Seidel, static seated form",
+      "trousers": {
+        "steps": 170,
+        "solvesPerStep": 14,
+        "links": 21628,
+        "layerContacts": 15,
+        "residualSpeed": 0.010802282201632592,
+        "restStrain": 0.044158043047479854
+      },
+      "tee": {
+        "steps": 190,
+        "solvesPerStep": 18,
+        "links": 13058,
+        "layerContacts": 5,
+        "residualSpeed": 0.05685987978706806,
+        "restStrain": 0.08647666029203807,
+        "hemAboveBeltTopMetres": {
+          "back": -0.0087,
+          "side": -0.0389,
+          "front": -0.0141
+        }
+      }
+    },
+    "groom": {
+      "mesh": "Rider_Hair",
+      "cap": "Rider_HairCap",
+      "capMaterial": "Rider_HairCap",
+      "technique": "guide locks filled with tapered ribbon fibres over a dark skull cap",
+      "guides": 55,
+      "fibres": 7064,
+      "fibresPerGuide": [
+        100,
+        160
+      ],
+      "segmentsPerFibre": [
+        6,
+        7,
+        8
+      ],
+      "vertices": 117430,
+      "triangles": 103302,
+      "flyaways": 343,
+      "flyawayShare": 0.0486,
+      "tipGather": [
+        0.9,
+        0.95
+      ],
+      "guideRegions": {
+        "fringe": {
+          "guides": 11,
+          "fibres": 1351
+        },
+        "top": {
+          "guides": 2,
+          "fibres": 226
+        },
+        "crown": {
+          "guides": 10,
+          "fibres": 1540
+        },
+        "side": {
+          "guides": 12,
+          "fibres": 1597
+        },
+        "sideburn": {
+          "guides": 2,
+          "fibres": 200
+        },
+        "back": {
+          "guides": 10,
+          "fibres": 1269
+        },
+        "nape": {
+          "guides": 5,
+          "fibres": 500
+        },
+        "bed": {
+          "guides": 3,
+          "fibres": 381
+        }
+      },
+      "guideLengthCm": [
+        3.5,
+        19.1
+      ],
+      "skinClearanceRepairPasses": 0,
+      "gameFlutterClearance": {
+        "passes": 6,
+        "largestTipFloatMm": 27.19,
+        "states": 12,
+        "speedsMetresPerSecond": [
+          21.0,
+          26.0
+        ],
+        "fullSpeed": 26.0,
+        "chaseDistanceMetres": 3.65,
+        "verticalFovDegrees": 70.0,
+        "viewportPixels": 1080,
+        "minimumPixels": 0.8
+      },
+      "maximumGuideLiftMm": 1.23,
+      "occlusion": {
+        "rays": 20,
+        "reachMetres": 0.028,
+        "ringMean": 0.328,
+        "capMean": 0.386
+      },
+      "ribbon": {
+        "halfWidthMetres": ".000125 + .001075 (1 - t)^1.9",
+        "uv0": "x: edge 0/1 along cross(normal, tangent); y: t",
+        "color0": {
+          "r": "ray-traced occlusion",
+          "g": "t",
+          "b": "strand tone"
+        },
+        "normal": "out of the scalp",
+        "tangent": "unit, root to tip"
+      }
+    },
+    "face": {
+      "landmarksBlender": {
+        "trichion": [
+          0.0,
+          0.3191,
+          1.65579
+        ],
+        "glabella": [
+          0.0,
+          0.32012,
+          1.59651
+        ],
+        "nasion": [
+          0.0,
+          0.30829,
+          1.58104
+        ],
+        "pronasale": [
+          0.0,
+          0.31915,
+          1.53568
+        ],
+        "columella": [
+          0.0,
+          0.31378,
+          1.52988
+        ],
+        "subnasale": [
+          0.0,
+          0.30496,
+          1.52706
+        ],
+        "labraleSuperius": [
+          0.0,
+          0.30727,
+          1.51402
+        ],
+        "stomion": [
+          0.0,
+          0.30262,
+          1.50693
+        ],
+        "labraleInferius": [
+          0.0,
+          0.30283,
+          1.50382
+        ],
+        "sulcus": [
+          0.0,
+          0.29159,
+          1.48716
+        ],
+        "pogonion": [
+          0.0,
+          0.29104,
+          1.48006
+        ],
+        "menton": [
+          0.0,
+          0.27238,
+          1.47057
+        ],
+        "zygion": [
+          0.07451,
+          0.2044,
+          1.60958
+        ],
+        "gonion": [
+          0.05636,
+          0.19362,
+          1.52684
+        ],
+        "condyle": [
+          0.06436,
+          0.20249,
+          1.58765
+        ],
+        "jawWidth": [
+          0.063,
+          0.22399,
+          1.52935
+        ],
+        "alare": [
+          0.02138,
+          0.29653,
+          1.5345
+        ],
+        "cheilion": [
+          0.02908,
+          0.27929,
+          1.51875
+        ],
+        "medialCanthus": [
+          0.0207,
+          0.30074,
+          1.58141
+        ],
+        "lateralCanthus": [
+          0.0494,
+          0.29435,
+          1.58705
+        ],
+        "pupil": [
+          0.0341,
+          0.30211,
+          1.58435
+        ],
+        "brow": [
+          0.0347,
+          0.31426,
+          1.59009
+        ]
+      },
+      "landmarksStandingHeadFrame": {
+        "trichion": [
+          0.0,
+          0.094,
+          1.652
+        ],
+        "glabella": [
+          0.0,
+          0.11033,
+          1.595
+        ],
+        "nasion": [
+          0.0,
+          0.10291,
+          1.577
+        ],
+        "pronasale": [
+          0.0,
+          0.12514,
+          1.536
+        ],
+        "columella": [
+          0.0,
+          0.12145,
+          1.529
+        ],
+        "subnasale": [
+          0.0,
+          0.11366,
+          1.524
+        ],
+        "labraleSuperius": [
+          0.0,
+          0.11926,
+          1.512
+        ],
+        "stomion": [
+          0.0,
+          0.11661,
+          1.50395
+        ],
+        "labraleInferius": [
+          0.0,
+          0.11761,
+          1.501
+        ],
+        "sulcus": [
+          0.0,
+          0.11107,
+          1.482
+        ],
+        "pogonion": [
+          0.0,
+          0.11238,
+          1.475
+        ],
+        "menton": [
+          0.0,
+          0.09682,
+          1.461
+        ],
+        "zygion": [
+          0.07451,
+          -0.00483,
+          1.57768
+        ],
+        "gonion": [
+          0.05636,
+          0.00618,
+          1.49497
+        ],
+        "condyle": [
+          0.06436,
+          -0.001,
+          1.556
+        ],
+        "jawWidth": [
+          0.063,
+          0.03486,
+          1.50525
+        ],
+        "alare": [
+          0.02138,
+          0.10359,
+          1.529
+        ],
+        "cheilion": [
+          0.02908,
+          0.09101,
+          1.50932
+        ],
+        "medialCanthus": [
+          0.0207,
+          0.09552,
+          1.5754
+        ],
+        "lateralCanthus": [
+          0.0494,
+          0.08789,
+          1.5792
+        ],
+        "pupil": [
+          0.0341,
+          0.09608,
+          1.5786
+        ],
+        "brow": [
+          0.0347,
+          0.10633,
+          1.58729
+        ]
+      },
+      "ratios": {
+        "FWHR": 1.979,
+        "midfaceRatio": 1.049,
+        "eyeSeparationRatio": 0.458,
+        "canthalTiltDegrees": 7.542,
+        "eyeLengthToHeight": 2.552,
+        "bigonialToBizygomatic": 0.846,
+        "chinToPhiltrum": 2.142,
+        "mouthToNoseWidth": 1.36,
+        "lowerThirdShare": 0.33,
+        "gonialAngleDegrees": 117.25,
+        "nasofrontalAngleDegrees": 129.134,
+        "nasolabialAngleDegrees": 97.627,
+        "chinBehindSubnasaleMm": 1.276,
+        "ramusToMandible": 0.635
+      },
+      "forumIdealRanges": {
+        "FWHR": [
+          1.9,
+          2.06
+        ],
+        "midfaceRatio": [
+          0.97,
+          1.05
+        ],
+        "eyeSeparationRatio": [
+          0.45,
+          0.47
+        ],
+        "canthalTiltDegrees": [
+          4,
+          8
+        ],
+        "eyeLengthToHeight": [
+          2.5,
+          3.5
+        ],
+        "bigonialToBizygomatic": [
+          0.8,
+          0.92
+        ],
+        "chinToPhiltrum": [
+          2.0,
+          2.5
+        ],
+        "mouthToNoseWidth": [
+          1.5,
+          1.62
+        ],
+        "lowerThirdShare": [
+          0.33,
+          0.36
+        ],
+        "gonialAngleDegrees": [
+          112,
+          126
+        ],
+        "nasofrontalAngleDegrees": [
+          115,
+          135
+        ],
+        "nasolabialAngleDegrees": [
+          90,
+          105
+        ],
+        "chinBehindSubnasaleMm": [
+          -2,
+          4
+        ],
+        "ramusToMandible": [
+          0.59,
+          0.78
+        ]
+      },
+      "withinIdeal": [
+        "FWHR",
+        "bigonialToBizygomatic",
+        "canthalTiltDegrees",
+        "chinBehindSubnasaleMm",
+        "chinToPhiltrum",
+        "eyeLengthToHeight",
+        "eyeSeparationRatio",
+        "gonialAngleDegrees",
+        "lowerThirdShare",
+        "midfaceRatio",
+        "nasofrontalAngleDegrees",
+        "nasolabialAngleDegrees",
+        "ramusToMandible"
+      ],
+      "outsideIdeal": [
+        "mouthToNoseWidth"
+      ]
+    }
+  },
+  "reviews": {
+    "engine": "Cycles",
+    "device": "OptiX",
+    "hardware": [
+      "NVIDIA GeForce RTX 4070"
+    ],
+    "samples": 32,
+    "portraitSamples": 96,
+    "hairComparison": {
+      "reference": "rider_hair_closeup.png",
+      "samples": 192,
+      "tilePixels": 640,
+      "shader": "Cycles Principled Hair BSDF (Chiang) on curves rebuilt from the exported ribbons",
+      "strands": {
+        "curves": 7064,
+        "points": 58715,
+        "importedVertexDriftMetres": 0.0,
+        "object": "Review strands"
+      },
+      "viewAzimuthDegrees": [
+        0,
+        -90,
+        180,
+        -39
+      ]
+    },
+    "sunDirectionBlender": [
+      0.6005708,
+      -0.45042807,
+      0.6606279
+    ],
+    "reference": "rider_f06.png",
+    "comparisonCamera": {
+      "azimuthDegrees": 19.18446044592438,
+      "elevationDegrees": -1.8300271976478495,
+      "rollDegrees": -9.24685126405733,
+      "focalLengthPx": 1060.0,
+      "principalPointPx": [
+        419.397,
+        289.0
+      ],
+      "fit": "single-image landmark estimate"
+    }
+  }
+}

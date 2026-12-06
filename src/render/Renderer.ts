@@ -1,0 +1,372 @@
+// WebGPURenderer, scene assembly and the per-frame render order:
+// sun shadow map -> trail map -> MSAA scene pass (+gbuffer) -> ground blur -> bloom -> display transform.
+import {
+  WebGPURenderer, Scene, Vector3, Vector2, Matrix4, NoToneMapping, SRGBColorSpace, PerspectiveCamera, type Object3D,
+} from 'three/webgpu';
+import { positionLocal, uniform, vec3 } from 'three/tsl';
+import { POST, SHADOW, CITADEL_PLACEMENT, SUN_DIR } from '../config/look';
+import { CAPE_SIM } from '../config/tuning';
+import type { Course } from '../world/Course';
+import type { RiderSnapshot } from '../sim/RiderState';
+import { skyBackground, skyUniforms } from './tsl/skyColor';
+import { TerrainGPU } from './tsl/terrainSample';
+import { SunMap, makeCasterMaterial, LAYER_CASTER, LAYER_CITADEL, LAYER_KIT } from './tsl/sunVisibility';
+import { meadowUniforms } from './tsl/wind';
+import { PHYS } from '../config/tuning';
+import { aerialUniforms } from './tsl/aerial';
+import { Terrain } from './objects/Terrain';
+import { Meadow } from './objects/Meadow';
+import { GrassShells } from './objects/GrassShells';
+import { TrailMap } from './objects/TrailMap';
+import { Fortress } from './objects/Fortress';
+import { Citadel } from './objects/Citadel';
+import { Mountains } from './objects/Mountains';
+import { PineForest, type PineAssets } from './objects/PineForest';
+import { RiderView, type RiderExtras } from './objects/RiderView';
+import { riderUniforms } from './materials/RiderMaterial';
+import { CapeView } from './objects/CapeView';
+import { Birds, ROOST_STEP, type BirdFlock } from './objects/Birds';
+import { WALL_X, CLIFF_X, MERLON_H, WALL_THICK } from '../world/types';
+import { WindFx } from './objects/WindFx';
+import { Particles } from './objects/Particles';
+import { Ghost } from './objects/Ghost';
+import { Pipeline } from './post/Pipeline';
+import { CameraDirector } from './camera/CameraDirector';
+import type { Models } from './assets';
+import type { CapeDrive } from '../sim/cape/ClothSim';
+
+export class GameView {
+  readonly renderer: WebGPURenderer;
+  readonly scene = new Scene();
+  readonly director: CameraDirector;
+  pipeline!: Pipeline;
+  readonly dyn: SunMap;
+  readonly cit: SunMap;
+  /**
+   * The rampart's own shadow map: a long strip of the wall ahead of the camera, static kit only,
+   * redrawn when the camera has travelled `SHADOW.wideStep` (not every frame). It carries turret
+   * and merlon shadows on the masonry out to where the eye stops resolving them.
+   */
+  readonly wide: SunMap;
+  private wideAt = new Vector3(Infinity, 0, 0);
+  private wideBuild = -1;
+  /** How many times the wide map has been drawn (telemetry: it should tick once per `wideStep` of travel). */
+  wideRenders = 0;
+  private casterCam = uniform(new Vector3());
+  private casterMat;
+  terrainGPU!: TerrainGPU;
+  trail!: TrailMap;
+  terrain!: Terrain;
+  meadow!: Meadow;
+  shells!: GrassShells;
+  fortress!: Fortress;
+  citadel!: Citadel;
+  mountains!: Mountains;
+  pines!: PineForest;
+  private pineAssets: PineAssets | null = null;
+  rider!: RiderView;
+  cape!: CapeView;
+  birds!: Birds;
+  windfx!: WindFx;
+  particles!: Particles;
+  ghost!: Ghost;
+  course!: Course;
+  private citadelBaked = false;
+  private citadelBakeZ = 0;
+  private prevWheel = new Vector3();
+  private capeAcc = 0;
+  readonly capeDrive: CapeDrive;
+  isWebGPU = false;
+  frameMs = 0;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.renderer = new WebGPURenderer({ canvas, antialias: false, reversedDepthBuffer: true });
+    this.renderer.toneMapping = NoToneMapping;
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.setPixelRatio(1);
+    this.renderer.info.autoReset = false;
+    this.director = new CameraDirector(innerWidth / innerHeight);
+    this.dyn = new SunMap(SHADOW.dynamicSize, SHADOW.dynamicWidth, SHADOW.dynamicDepth, LAYER_CASTER);
+    this.cit = new SunMap(SHADOW.citadelSize, 1, 1, LAYER_CITADEL);
+    this.wide = new SunMap(SHADOW.wideSize, SHADOW.wideWidth, SHADOW.wideDepth, LAYER_KIT, SHADOW.wideHeight, SHADOW.wideEdge);
+    // biases follow the texel: across the strip it is width / size, up the sun's slope finer
+    const wideTexel = SHADOW.wideWidth / SHADOW.wideSize;
+    this.wide.normalBias.value = wideTexel * SHADOW.wideNormalBias;
+    this.wide.depthBias.value = wideTexel * SHADOW.wideDepthBias;
+    this.wide.setPenumbra(SHADOW.widePenumbra);
+    this.casterMat = makeCasterMaterial(this.casterCam);
+    this.capeDrive = {
+      al: [0, 0, 0], ac: [0, 0, 0], ar: [0, 0, 0], frameVel: [0, 0, 0], back: [0, 0, 1], up: [0, 1, 0], right: [1, 0, 0], vel: [0, 0, 0], wind: [0, 0, 0],
+      torsoA: [0, 0, 0], torsoB: [0, 0, 0], torsoR: 0.16, backs: [], capsules: new Float32Array(7 * 8), capsuleCount: 0,
+      ellipsoids: new Float32Array(15 * 2), ellipsoidCount: 0, groundY: 0, speed: 0, glide: 0, tuck: 0, grind: 0, updraft: 0, still: 0, chargeLeft: 1, time: 0,
+    };
+  }
+
+  async init(course: Course, models: Models, pines: PineAssets | null = null) {
+    await this.renderer.init();
+    this.isWebGPU = !!(this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
+    this.scene.backgroundNode = skyBackground(positionLocal);
+    this.course = course;
+    this.terrainGPU = new TerrainGPU(course.hf);
+    this.trail = new TrailMap();
+    const sh = { terrain: this.terrainGPU, dyn: this.dyn, trail: this.trail };
+    this.terrain = new Terrain(sh);
+    this.meadow = new Meadow(sh);
+    this.shells = new GrassShells(sh);
+    this.meadow.group.add(this.shells.mesh);
+    const stoneCtx = { dyn: this.dyn, cit: this.cit, wide: this.wide };
+    this.fortress = new Fortress(models, stoneCtx);
+    this.citadel = new Citadel(models.citadel, stoneCtx);
+    this.mountains = new Mountains(models.mountains);
+    this.pineAssets = pines;
+    this.pines = new PineForest(pines, this.terrainGPU);
+    this.rider = new RiderView(models.rider, this.dyn);
+    this.cape = new CapeView(this.dyn);
+    this.birds = new Birds(300);
+    this.windfx = new WindFx();
+    this.particles = new Particles();
+    this.ghost = new Ghost();
+    const add = (o: Object3D) => this.scene.add(o);
+    [this.terrain.group, this.meadow.group, this.fortress.group, this.citadel.group, this.mountains.group, this.pines.group, this.rider.root, this.cape.mesh,
+      this.birds.mesh, this.windfx.rings, this.windfx.lines, this.particles.mesh, this.ghost.group].forEach(add);
+    this.fortress.sync(course);
+    this.setupBirds();
+    this.pipeline = new Pipeline(this.renderer, this.scene, this.director.cam);
+    this.resize();
+    addEventListener('resize', () => this.resize());
+  }
+
+  setCourse(course: Course) {
+    this.course = course;
+    this.terrainGPU = new TerrainGPU(course.hf);
+    this.scene.remove(this.terrain.group, this.meadow.group);
+    const sh = { terrain: this.terrainGPU, dyn: this.dyn, trail: this.trail };
+    this.terrain = new Terrain(sh);
+    this.meadow = new Meadow(sh);
+    this.shells = new GrassShells(sh);
+    this.meadow.group.add(this.shells.mesh);
+    this.scene.add(this.terrain.group, this.meadow.group);
+    this.pines.setTerrain(this.pineAssets, this.terrainGPU);
+    this.mountains.place(0, 0);
+    // Endless drifts the Citadel along the horizon; every course starts with it back on its base
+    this.citadel.group.position.copy(this.citadel.basePos);
+    this.fortress.sync(course);
+    this.wideAt.x = Infinity;
+    this.setupBirds();
+    this.windfx.reset();
+  }
+
+  /**
+   * Keep the wide fortress map over the stretch of rampart ahead of the camera. It is fitted to a
+   * point on the wall line `SHADOW.wideAhead` down-course and drawn once; it is drawn again only when
+   * the camera has moved `SHADOW.wideStep` from where it was fitted, when the kit's instances have
+   * been rebuilt (course change, Endless streaming), or on the first frame. Receivers fade it out by
+   * camera distance well inside its far edge, so a refit never shows.
+   */
+  private updateWide(cam: Vector3) {
+    const dx = cam.x - this.wideAt.x, dz = cam.z - this.wideAt.z;
+    if (this.wideBuild === this.fortress.builds && dx * dx + dz * dz < SHADOW.wideStep * SHADOW.wideStep) return;
+    const z = cam.z - SHADOW.wideAhead;
+    this.wide.fit(new Vector3(WALL_X + WALL_THICK / 2, this.course.wallBase(z) + MERLON_H * 0.5, z), SHADOW.wideDepth);
+    this.wide.render(this.renderer, this.scene, this.casterMat, this.casterCam);
+    this.wideAt.copy(cam);
+    this.wideBuild = this.fortress.builds;
+    this.wideRenders++;
+  }
+
+  private setupBirds() {
+    const c = this.citadel.group.position;
+    const s = CITADEL_PLACEMENT.scale;
+    const flocks: BirdFlock[] = [
+      { x: c.x + 85 * s, y: c.y + 300 * s, z: c.z + 40 * s, r: 70 * s, count: 34, scale: 5.5, dy: 18 },
+      { x: c.x + 20 * s, y: c.y + 380 * s, z: c.z + 30 * s, r: 45 * s, count: 18, scale: 5, dy: 14 },
+    ];
+    for (const u of this.course.updrafts) flocks.push({ x: u.x, y: u.y1 - 20, z: u.z, r: u.r, count: 10, scale: 0.7, dy: 5 });
+    // a few wheeling over the embankment along the wall line (frame 06)
+    for (let z = -700; z > -2600; z -= 380) flocks.push({ x: WALL_X + 20, y: this.course.wallBase(z) + 45, z, r: 14, count: 4, scale: 0.6, dy: 6 });
+    this.birds.setFlocks(flocks);
+    // roosts wherever the rampart stands: alternately on the merlons and on a ledge of the cliff
+    // above the embankment. They flush as the rider comes past (Birds.flush).
+    const course = this.course;
+    this.birds.setRoosts((k) => {
+      const z = -k * ROOST_STEP - 11;
+      if (!course.wallAt(z)) return null;
+      const h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1;
+      const base = course.wallBase(z);
+      return k % 3 === 2
+        ? { x: CLIFF_X - 3, y: base + MERLON_H + 14 + h * 16, z, outX: -1, outZ: 0, count: 6 + Math.round(h * 4), scale: 0.62 }
+        : { x: WALL_X + 0.4, y: base + MERLON_H + 0.3, z, outX: -1, outZ: 0, count: 7 + Math.round(h * 5), scale: 0.55 };
+    });
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.director.cam.aspect = w / h;
+    this.director.cam.updateProjectionMatrix();
+    this.pipeline.u.aspect.value = w / h;
+  }
+
+  /** Static Citadel shadow, rendered once (and again only if the Citadel drifts far in Endless). */
+  bakeCitadel() {
+    const c = this.citadel;
+    c.group.updateMatrixWorld(true);
+    const corners = c.shadowCorners();
+    if (corners) {
+      const fit = this.cit.fitPoints(corners, 4, SHADOW.citadelPenumbra);
+      // the bias follows the texel: a 4096 map round the stone needs a third of the old offsets
+      this.cit.normalBias.value = fit.texel * 1.3;
+      this.cit.depthBias.value = fit.texel * 1.6;
+    } else {
+      const r = c.radius * 1.15;
+      this.cit.cam.left = -r; this.cit.cam.right = r; this.cit.cam.top = r; this.cit.cam.bottom = -r;
+      this.cit.cam.near = 1; this.cit.cam.far = r * 4;
+      (this.cit as { halfWidth: number }).halfWidth = r;
+      const center = c.center.clone().add(c.group.position).sub(c.basePos);
+      this.cit.fit(center, r * 3.2);
+      this.cit.setPenumbra(SHADOW.citadelPenumbra);
+      this.cit.normalBias.value = 1.1;
+      this.cit.depthBias.value = 1.4;
+    }
+    this.cit.render(this.renderer, this.scene, this.casterMat, this.casterCam);
+    this.citadelBaked = true;
+    this.citadelBakeZ = c.group.position.z;
+  }
+
+  riderPose(snap: RiderSnapshot, extras: RiderExtras, dt: number) {
+    this.rider.pose(snap, extras, dt);
+  }
+
+  /** Cape: fixed 120 Hz substeps driven by the posed rider. */
+  stepCape(snap: RiderSnapshot, info: {
+    glide: number; grind: number; updraft: number; still: number; chargeLeft: number; groundY: number; shadowed: number; tier: number; frozen?: boolean;
+    /** Posed stills: the air's velocity relative to the rider (world), replacing breeze minus speed. */
+    air?: readonly [number, number, number];
+  }, dt: number, time: number, reset = false) {
+    const d = this.capeDrive;
+    // collar anchors and this frame's body colliders, straight from the posed rig
+    this.rider.capeColliders(d);
+    const h = snap.heading;
+    d.back = [Math.sin(h), 0, Math.cos(h)];
+    d.right = [Math.cos(h), 0, -Math.sin(h)];
+    d.up = [0, 1, 0];
+    d.vel = [snap.vx, snap.vy, snap.vz];
+    // the oblique alpine breeze: up-slope toward the cliff with a little lift, stronger at speed
+    const gust = (1 + 0.22 * Math.sin(time * 0.7) + 0.12 * Math.sin(time * 1.9 + 1.3)) * (info.still > 0 ? CAPE_SIM.breezeStill : 1);
+    const B = CAPE_SIM.breeze, K = CAPE_SIM.breezePerSpeed;
+    d.wind = [(B[0] + K[0] * snap.speed) * gust, (B[1] + K[1] * snap.speed) * gust, (B[2] + K[2] * snap.speed) * gust];
+    if (info.air) d.wind = [snap.vx + info.air[0] * gust, snap.vy + info.air[1] * gust, snap.vz + info.air[2] * gust];
+    const ta = new Vector3(), tb = new Vector3();
+    this.rider.torso(ta, tb);
+    d.torsoA = [ta.x, ta.y, ta.z]; d.torsoB = [tb.x, tb.y, tb.z];
+    d.speed = snap.speed; d.glide = info.glide; d.tuck = snap.tuck; d.grind = info.grind; d.updraft = info.updraft;
+    d.still = info.still; d.chargeLeft = info.chargeLeft; d.groundY = info.groundY; d.time = time;
+    d.frameVel = info.frozen ? [snap.vx, snap.vy, snap.vz] : [0, 0, 0];
+    if (reset) { this.cape.reset(d); this.capeAcc = 0; }
+    this.capeAcc += Math.min(dt, 0.05);
+    const step = 1 / 120;
+    while (this.capeAcc >= step) { this.cape.step(d, step); this.capeAcc -= step; }
+    this.cape.lane.value += ((info.shadowed ? 1 : 0) - this.cape.lane.value) * Math.min(1, dt * 8);
+    riderUniforms.lane.value = this.cape.lane.value;
+    this.cape.hemBoost.value = info.tier / 4;
+    this.cape.upload(time, snap.speed);
+  }
+
+  render(p: {
+    snap: RiderSnapshot; time: number; dt: number; tier: number; glide: number; grounded: boolean;
+    flowGain: number; landed: number; blurSpeed: number; frozen?: boolean;
+  }) {
+    const t0 = performance.now();
+    const { snap, time, dt } = p;
+    const cam = this.director.cam;
+    this.renderer.info.reset();
+    this.terrainGPU.sync();
+    this.fortress.sync(this.course);
+    if (!this.citadelBaked || Math.abs(this.citadel.group.position.z - this.citadelBakeZ) > 60) this.bakeCitadel();
+    this.cit.matrix.value; // keep
+    // uniforms
+    skyUniforms.time.value = time;
+    skyUniforms.camY.value = cam.position.y;
+    const cp = this.citadel.group.position;
+    skyUniforms.citadelAz.value = Math.atan2(cp.x + 100 - cam.position.x, -(cp.z - cam.position.z));
+    aerialUniforms.h0.value = cp.y - 30;
+    meadowUniforms.time.value = time;
+    meadowUniforms.flowGain.value = p.flowGain;
+    meadowUniforms.riderPos.value.set(snap.x, snap.y, snap.z);
+    meadowUniforms.riderFwd.value.set(-Math.sin(snap.heading), -Math.cos(snap.heading));
+    const lift = snap.y - this.course.heightAt(snap.x, snap.z, snap.y + 1);
+    meadowUniforms.riderAir.value = Math.min(1, Math.max(0, (lift - 0.08) / 0.5));
+    riderUniforms.pxAngle.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, innerHeight);
+    // dynamic sun map: centred a little ahead of the rider so camera + rider + nearby kit fit
+    const fwd = new Vector3(-Math.sin(snap.heading), 0, -Math.cos(snap.heading));
+    const center = new Vector3(snap.x, snap.y, snap.z).addScaledVector(fwd, 14);
+    this.dyn.fit(center, SHADOW.dynamicDepth);
+    this.dyn.render(this.renderer, this.scene, this.casterMat, this.casterCam);
+    this.updateWide(cam.position);
+    // trail map: segment between the previous and current rear-wheel contact
+    const wheel = new Vector3(snap.x, snap.y, snap.z).addScaledVector(fwd, -0.52);
+    if (this.prevWheel.distanceTo(wheel) > 5) this.prevWheel.copy(wheel);
+    const push = grassPush(snap.speed, snap.lean);
+    // a frozen still keeps the furrow it was given (see primeTrail); nothing new is stamped
+    this.trail.update(this.renderer, snap.x, snap.z, this.prevWheel.x, this.prevWheel.z, wheel.x, wheel.z, p.grounded && !p.frozen ? push : 0, p.frozen ? 0 : dt);
+    this.prevWheel.copy(wheel);
+    // meadow + terrain
+    this.terrain.update(cam.position);
+    const camFwd = new Vector3();
+    cam.getWorldDirection(camFwd);
+    const sp = new Vector3(snap.vx, 0, snap.vz);
+    this.meadow.update(cam.position, camFwd.x, camFwd.z, new Vector3(snap.x, snap.y, snap.z), snap.speed, push, sp.x, sp.z, cam.fov, innerHeight, camFwd, cam.aspect);
+    this.shells.update(cam.position);
+    // per-tuft meadow passes: after the sun maps and the trail map, before the scene pass reads them
+    this.meadow.compute(this.renderer);
+    // effects
+    this.birds.update(time, p.frozen ? 0 : dt, new Vector3(snap.x, snap.y, snap.z), snap.speed);
+    this.windfx.update(this.course.rings, cam.position, time, new Vector3(snap.x, snap.y + 0.9, snap.z), new Vector3(snap.vx, snap.vy, snap.vz), p.tier, p.glide);
+    this.particles.update(p.frozen ? 0 : dt);
+    this.ghost.update(time, (x, z) => this.course.heightAt(x, z));
+    // ground blur: reproject against a virtual previous camera displaced by velocity * shutter
+    const shutter = 1 / 22;
+    const prevCam = new PerspectiveCamera().copy(cam);
+    prevCam.position.addScaledVector(new Vector3(snap.vx, snap.vy, snap.vz), -shutter);
+    prevCam.updateMatrixWorld(true);
+    const rel = new Matrix4().makeTranslation(cam.position.x, cam.position.y, cam.position.z);
+    this.pipeline.u.prevVP.value.multiplyMatrices(prevCam.projectionMatrix, prevCam.matrixWorldInverse).multiply(rel);
+    this.pipeline.u.strength.value = smooth(POST.blurSpeedLo, POST.blurSpeedHi, p.blurSpeed);
+    const rs = new Vector3(snap.x, snap.y + 0.9, snap.z).project(cam);
+    this.pipeline.u.riderUV.value.set(rs.x * 0.5 + 0.5, 0.5 - rs.y * 0.5);
+    this.pipeline.render();
+    this.frameMs = performance.now() - t0;
+    void SUN_DIR; void vec3; void Vector2;
+  }
+
+  /**
+   * Lay the furrow a rider would have left arriving here: `path` is rear-wheel ground contacts,
+   * oldest first, as [x, z, seconds before now, lean]. Used by the posed verification stills, which
+   * have no past of their own; the live game writes the same map from real riding.
+   */
+  primeTrail(path: ReadonlyArray<readonly [number, number, number, number]>, speed: number) {
+    if (path.length < 2) return;
+    const last = path[path.length - 1];
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      this.trail.update(this.renderer, last[0], last[1], a[0], a[1], b[0], b[1], grassPush(speed, b[3]), Math.max(0, a[2] - b[2]));
+    }
+    this.prevWheel.set(last[0], 0, last[1]);
+  }
+
+  /** Includes the meadow's GPU-driven (indirect) draws, which `renderer.info` does not count. */
+  get drawCalls() { return this.renderer.info.render.drawCalls + (this.meadow?.indirectDraws ?? 0); }
+  get triangles() { return this.renderer.info.render.triangles; }
+}
+
+/** How hard the bike works the grass, 0..1.3: speed opens the wake, a committed carve widens it. */
+function grassPush(speed: number, lean: number) {
+  const s = Math.min(1, Math.max(0, (speed - 1.5) / 14));
+  const carve = Math.min(1, Math.abs(lean) / PHYS.leanMaxHigh);
+  return s * (0.62 + 0.38 * Math.min(1, speed / 26)) + s * carve * 0.42;
+}
+
+function smooth(a: number, b: number, v: number) {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
