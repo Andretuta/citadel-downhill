@@ -60,15 +60,15 @@ export interface GroundShading {
  * Shared sunVis for ground-level things: dynamic map near, baked ceiling everywhere. The meadow
  * takes the fixed bilinear kernel: grass shadows are a clean velvet edge, never a stipple.
  */
-/** GPU mirror of Course.wallX(z) = WALL_X + a1*sin(z*k1+ph1) + a2*sin(z*k2+ph2) (0 on Descent). */
+/** GPU mirror of Course.wallX(z) = WALL_X - at0 + a1*sin(z*k1+ph1) + a2*sin(z*k2+ph2) (0 on Descent). */
 export const wallCurveUniforms = {
   u0: uniform(new Vector4(0, 0, 0, 0)), // (a1, k1, ph1, a2)
-  u1: uniform(new Vector4(0, 0, 0, 0)), // (k2, ph2, 0, 0)
+  u1: uniform(new Vector4(0, 0, 0, 0)), // (k2, ph2, at0, 0)
 };
 
 export const wallXNode = (z: N): N => {
   const u0 = wallCurveUniforms.u0, u1 = wallCurveUniforms.u1;
-  return float(WALL_X)
+  return float(WALL_X).sub(u1.z)
     .add(u0.x.mul(sin(z.mul(u0.y).add(u0.z))))
     .add(u0.w.mul(sin(z.mul(u1.x).add(u1.y))));
 };

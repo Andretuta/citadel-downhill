@@ -260,8 +260,12 @@ export class Game {
     this.hud.showTitle(false);
     this.hud.setClockVisible(true);
     this.hud.showKeys();
-    if (this.firstRun) this.view.director.startOpening(this.course, new Vector3(this.s.x, this.s.y, this.s.z));
-    else this.view.director.opening = 1;
+    if (this.firstRun && this.mode !== 'endless') {
+      this.view.director.startOpening(this.course, new Vector3(this.s.x, this.s.y, this.s.z));
+    } else {
+      this.view.director.opening = 1;
+      this.view.director.reset(this.camInput(0));
+    }
     this.firstRun = false;
   }
 
@@ -299,6 +303,13 @@ export class Game {
   /** R: restart within 150 ms (no fade, six-frame white wipe, cached start). */
   restart() {
     const t0 = performance.now();
+    // If Endless has scrolled past its ring buffer origin, rebuild the generator so start rows exist
+    if (this.mode === 'endless' && this.course.hf.rowLo > 0) {
+      const gen = new EndlessGenerator(this.course.seed);
+      this.course = gen.course;
+      this.view.setCourse(this.course);
+      this.rebakeCitadel();
+    }
     this.newRun(this.mode, false);
     this.view.director.opening = 1;
     this.view.director.reset(this.camInput(0));
@@ -486,6 +497,10 @@ export class Game {
         this.input.frame(this.inp);
         if (this.inp.heavy > 0.5) this.usedHeavy = true;
         if (this.inp.up > 0.1) this.usedPedal = true;
+        // Release any held opening shot on analog gamepad throttle/steer or pre-held keys too
+        if (this.view.director.opening < 0 && (this.inp.up > 0.05 || this.inp.down > 0.05 || Math.abs(this.inp.steer) > 0.05 || this.s.speed > 0.5)) {
+          this.view.director.releaseOpening();
+        }
         if (this.state === 'run' && !this.s.finished) {
           snapshot(this.s, this.prevSnap);
           this.prevVy = this.s.vy;

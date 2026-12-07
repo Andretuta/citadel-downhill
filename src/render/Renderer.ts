@@ -190,6 +190,7 @@ export class GameView {
   private syncWallCurve(course: Course) {
     const t0 = course.wallCurve[0];
     const t1 = course.wallCurve[1];
+    const at0 = (t0 ? t0.amp * Math.sin(t0.phase) : 0) + (t1 ? t1.amp * Math.sin(t1.phase) : 0);
     wallCurveUniforms.u0.value.set(
       t0 ? t0.amp : 0,
       t0 ? (Math.PI * 2) / t0.wavelength : 0,
@@ -199,7 +200,7 @@ export class GameView {
     wallCurveUniforms.u1.value.set(
       t1 ? (Math.PI * 2) / t1.wavelength : 0,
       t1 ? t1.phase : 0,
-      0,
+      at0,
       0,
     );
   }

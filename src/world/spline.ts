@@ -131,8 +131,11 @@ export class TrackSpine {
       const terms = list.map((m) => ({ amp: m.amp, wavelength: m.wavelength, phase: m.phase ?? 0 }));
       this.wallCurveTerms = terms;
       const pre = terms.map((t) => ({ a: t.amp, k: (Math.PI * 2) / t.wavelength, ph: t.phase }));
+      // Zero-offset at z = 0 so the start line always aligns squarely with WALL_X before curving
+      let at0 = 0;
+      for (let i = 0; i < pre.length; i++) at0 += pre[i].a * Math.sin(pre[i].ph);
       this.wallCurveEval = (z) => {
-        let v = WALL_X;
+        let v = WALL_X - at0;
         for (let i = 0; i < pre.length; i++) v += pre[i].a * Math.sin(z * pre[i].k + pre[i].ph);
         return v;
       };

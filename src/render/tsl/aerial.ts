@@ -59,10 +59,19 @@ export const applyAerial = Fn(([colIn, p, bandWeight]: [N, N, N]) => {
   return mix(hazeColor(dir), c1, T);
 });
 
-/** Aerial perspective for streamed world objects (fortress, cliffs, moss, birds): applies the Endless valley mist veil. */
+/** Aerial perspective for streamed world objects (fortress, moss, birds): applies the Endless valley mist veil. */
 export const applyWorldAerial = Fn(([colIn, p, bandWeight]: [N, N, N]) => {
   const base = applyAerial(colIn, p, bandWeight);
   const dir = normalize(p.sub(cameraPosition));
   const veil = endlessVeil(p);
+  return mix(base, hazeColor(dir), veil);
+});
+
+/** Aerial perspective for tall cliffs: low-lying valley mist dissolves the cliff foot without turning upper rock into sky cutouts over the Citadel. */
+export const applyCliffAerial = Fn(([colIn, p, bandWeight, heightAboveFoot]: [N, N, N, N]) => {
+  const base = applyAerial(colIn, p, bandWeight);
+  const dir = normalize(p.sub(cameraPosition));
+  const valleyBand = exp(max(heightAboveFoot, 0).negate().div(75));
+  const veil = endlessVeil(p).mul(mix(float(0.35), float(1.0), valleyBand));
   return mix(base, hazeColor(dir), veil);
 });

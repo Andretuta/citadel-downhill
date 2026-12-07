@@ -19,7 +19,7 @@ import {
 } from '../../config/fortressLook';
 import { col } from '../tsl/palette';
 import { skyColorClamped } from '../tsl/skyColor';
-import { applyAerial, applyWorldAerial, aerialUniforms } from '../tsl/aerial';
+import { applyAerial, applyWorldAerial, applyCliffAerial, aerialUniforms } from '../tsl/aerial';
 import { sunDirNode, type SunMap } from '../tsl/sunVisibility';
 import { vnoise2, fbm2, fbm2lo, cell2, hash11 } from '../tsl/noise';
 import {
@@ -1046,7 +1046,7 @@ export function makeCliff(ctx: StoneCtx, tex: StoneTex = {}, opts: StoneOpts = {
     c = c.mul(float(1).sub(exp(max(vH, 0).negate().div(C.footH)).mul(C.foot)));
 
     // --- air: the face pales to lilac-blue with distance and as it climbs away above the eye
-    const lit: N = applyWorldAerial(c, positionWorld, float(C.skyConverge));
+    const lit: N = applyCliffAerial(c, positionWorld, float(C.skyConverge), vH);
     const rise = saturate(p.y.sub(cameraPosition.y).div(C.airRise));
     const air = saturate(float(1).sub(exp(dist.negate().div(C.airDist))).mul(C.airMax).add(rise.mul(C.airHigh).mul(smoothstep(40, 260, dist))))
       .mul(float(1).sub(crest.mul(0.6))).mul(float(1).sub(mossW.mul(1 - C.mossAir))).mul(tweak('cliffAir', 1));

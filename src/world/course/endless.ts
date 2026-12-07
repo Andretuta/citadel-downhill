@@ -42,10 +42,10 @@ export function endlessRecipe(seed: number): TrackRecipe {
     elevation: {
       y0: 300,
       grade: GRADE,
-      upGrade: -0.06,
+      upGrade: 0.06,
       swells: [
-        { amp: 5.0, wavelength: 420, phase: Math.PI * 0.5 },
-        { amp: 1.6, wavelength: 255, phase: (seed % 19) * 0.33 },
+        { amp: 4.6, wavelength: 420, phase: Math.PI * 0.5 },
+        { amp: 1.4, wavelength: 255, phase: (seed % 19) * 0.33 },
       ],
     },
     // Sweeping organic S-curves inside the curving 2D canyon
@@ -54,22 +54,22 @@ export function endlessRecipe(seed: number): TrackRecipe {
       clamp: [-104, 4],
       meander: [
         { amp: 24, wavelength: 620 },
-        { amp: 10, wavelength: 370, phase: (seed % 13) * 0.25 },
+        { amp: 8, wavelength: 370, phase: (seed % 13) * 0.25 },
       ],
     },
     width: 30,
     crossSlope: CROSS,
     valleyGrade: VALLEY_GRADE,
-    // True 2D horizontal S-curving canyon: retaining wall, cliff, terrace and ridges all sweep ±90 m
-    // across the horizontal plane (~28 deg bends) so the canyon physically curves out of sight
+    // True 2D horizontal S-curving canyon: starts tangent to -Z at z=0 (phase=pi/2 -> zero slope
+    // at start, facing cleanly down the valley) then sweeps ±75 m in big 2D horizontal S-bends
     wall: {
       spans: [[WALL_START, -1e9]],
       approach: 120,
       inset: 30,
       shoulder: 28,
       curve: [
-        { amp: 68, wavelength: 860, phase: 0 },
-        { amp: 22, wavelength: 490, phase: (seed % 11) * 0.45 },
+        { amp: 52, wavelength: 900, phase: Math.PI * 0.5 },
+        { amp: -22, wavelength: 520, phase: Math.PI * 0.5 },
       ],
     },
     // bold eastern cliff bays that swing in and out to frame each bend

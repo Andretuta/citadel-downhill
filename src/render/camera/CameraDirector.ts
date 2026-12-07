@@ -509,6 +509,9 @@ export class CameraDirector {
       if (this.opening >= 0) this.opening = Math.min(1, this.opening + dt / CAMERA.openingSweep);
       const e = this.opening < 0 ? 0 : smoothstep(0, 1, this.opening);
       px = lerp(this.openPos.x, px, e); py = lerp(this.openPos.y, py, e); pz = lerp(this.openPos.z, pz, e);
+      // Never allow the opening sweep to clip underground through an intervening hill crest
+      const gSweep = course.heightAt(px, pz, py + 4);
+      py = Math.max(py, gSweep + RIG.clearance);
       cy = this.openYaw + wrapAngle(cy - this.openYaw) * e;
       cp = lerp(this.openPitch, cp, e);
       cr = lerp(0, cr, e);
