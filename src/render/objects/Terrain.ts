@@ -12,7 +12,7 @@ import { type SunMap, sunDirNode } from '../tsl/sunVisibility';
 import {
   fieldShadow, meadowTone, groundDiffuse, canopyColor, fieldLight, bladeCover, WIND_DIR, riderContact, clumpAt, domeLight, windBand, flowerDrift, grazeOf, farGold, palePatch, driftPatch, driftColor, skim, farStroke, farMass, farBloom, swardGrain, meadowFrame,
 } from '../tsl/wind';
-import { applyAerial, hazeTransmit } from '../tsl/aerial';
+import { applyWorldAerial, hazeTransmit, hazeColor, endlessVeil } from '../tsl/aerial';
 import { skyColorClamped, farMeadowColor } from '../tsl/skyColor';
 import { stepAA } from '../tsl/ramp';
 import { vnoise2, hash21 } from '../tsl/noise';
@@ -237,10 +237,13 @@ export class Terrain {
       const sky = skyColorClamped(V.negate(), 2, 35);
       const stoneShade = mix(col(CITADEL.shadowCore), sky, 0.6);
       const stoneCol = mix(mix(stoneShade, col(CITADEL.limestoneHalf), stepAA(float(0.02), ndl).mul(vis).mul(0.4)), col(MEADOW.pathStone), stoneLit);
-      // aerial: the far meadow pales into its own distance colour, the causeway into the sky
+      // aerial: the far meadow pales into its own distance colour, the causeway into the sky;
+      // in Endless, everything past ~250..565 m dissolves smoothly into sunlit horizon mist
       const viewDir = V.negate();
-      const grassFar = mix(farMeadowColor(viewDir), grassCol, hazeTransmit(p));
-      const stoneFar = applyAerial(stoneCol, p, float(1).sub(vis).mul(0.6));
+      const veil = endlessVeil(p);
+      const grassBase = mix(farMeadowColor(viewDir), grassCol, hazeTransmit(p));
+      const grassFar = mix(grassBase, hazeColor(viewDir), veil);
+      const stoneFar = applyWorldAerial(stoneCol, p, float(1).sub(vis).mul(0.6));
       return mix(grassFar, stoneFar, stone);
     })();
     m.mrtNode = mrt({ gbuf: vec4(positionWorld.sub(cameraPosition), 1) });

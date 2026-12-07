@@ -19,7 +19,7 @@ import {
 } from '../../config/fortressLook';
 import { col } from '../tsl/palette';
 import { skyColorClamped } from '../tsl/skyColor';
-import { applyAerial, aerialUniforms } from '../tsl/aerial';
+import { applyAerial, applyWorldAerial, aerialUniforms } from '../tsl/aerial';
 import { sunDirNode, type SunMap } from '../tsl/sunVisibility';
 import { vnoise2, fbm2, fbm2lo, cell2, hash11 } from '../tsl/noise';
 import {
@@ -643,7 +643,7 @@ export function makeFortressStone(ctx: StoneCtx, tex: StoneTex = {}, opts: Stone
     let c: N = mix(shade, lit.mul(sunCol), D);
     c = c.add(sunCol.mul(specOut).mul(float(1).sub(moss.mul(0.8))).mul(face).mul(L.spec));
     c = c.add(col(Sh.ramp[Sh.ramp.length - 2][1]).mul(rimOut).mul(aoS).mul(face).mul(float(1).sub(D)).mul(Sh.rim));
-    return applyAerial(c, positionWorld, mix(float(tweak('skyConverge', Sh.skyConverge)), float(0.08), D));
+    return applyWorldAerial(c, positionWorld, mix(float(tweak('skyConverge', Sh.skyConverge)), float(0.08), D));
   })();
   return m;
 }
@@ -711,7 +711,7 @@ export function makeMoss(ctx: StoneCtx, tex: StoneTex = {}) {
     let c: N = mix(shade, lit.mul(sunCol), D);
     // the cushion's edge: olive where the sun grazes it, a quieter sky-lit olive in shade
     c = mix(c, col(MO.graze), velvet.mul(aoS).mul(mix(float(0.18), float(0.55), D)).mul(mix(float(0.5), float(1), frond)));
-    return applyAerial(c, positionWorld, mix(float(0.12), float(0.06), D));
+    return applyWorldAerial(c, positionWorld, mix(float(0.12), float(0.06), D));
   })();
   return m;
 }
@@ -875,7 +875,7 @@ export function makeWallMoss(ctx: StoneCtx, form: 'cushion' | 'drape' | 'tuft' |
       const through = dvs.mul(dvs).mul(dvs).mul(vis).mul(float(1).sub(abs(dot(Ng, V)).mul(0.5)));
       c = c.add(col(Lk.translucency).mul(through).mul(Lk.translucencyGain).mul(tip.mul(0.6).add(0.4)));
     }
-    return applyAerial(c, positionWorld, mix(float(Lk.skyConverge[0]), float(Lk.skyConverge[1]), D));
+    return applyWorldAerial(c, positionWorld, mix(float(Lk.skyConverge[0]), float(Lk.skyConverge[1]), D));
   })();
   return m;
 }
@@ -1046,7 +1046,7 @@ export function makeCliff(ctx: StoneCtx, tex: StoneTex = {}, opts: StoneOpts = {
     c = c.mul(float(1).sub(exp(max(vH, 0).negate().div(C.footH)).mul(C.foot)));
 
     // --- air: the face pales to lilac-blue with distance and as it climbs away above the eye
-    const lit: N = applyAerial(c, positionWorld, float(C.skyConverge));
+    const lit: N = applyWorldAerial(c, positionWorld, float(C.skyConverge));
     const rise = saturate(p.y.sub(cameraPosition.y).div(C.airRise));
     const air = saturate(float(1).sub(exp(dist.negate().div(C.airDist))).mul(C.airMax).add(rise.mul(C.airHigh).mul(smoothstep(40, 260, dist))))
       .mul(float(1).sub(crest.mul(0.6))).mul(float(1).sub(mossW.mul(1 - C.mossAir))).mul(tweak('cliffAir', 1));

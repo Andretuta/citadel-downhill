@@ -23,7 +23,7 @@ import { SUN_COLOR } from '../../config/look';
 import { PINES } from '../../config/horizonLook';
 import { col } from '../tsl/palette';
 import { sunDirNode } from '../tsl/sunVisibility';
-import { hazeTransmit } from '../tsl/aerial';
+import { hazeTransmit, hazeColor, endlessVeil } from '../tsl/aerial';
 import { vnoise2 } from '../tsl/noise';
 import { farMeadowColor, skyColor } from '../tsl/skyColor';
 import type { TerrainGPU } from '../tsl/terrainSample';
@@ -339,7 +339,8 @@ export class PineForest {
       // coverage: re-sharpened to a pixel-wide edge so a far silhouette keeps its stepped tiers
       const cov: N = acc.a;
       const covS = saturate(cov.sub(0.42).div(max(fwidth(cov), 1e-4)).add(0.5));
-      return vec4(mix(c, far, saturate(air)), covS);
+      const outCol = mix(mix(c, far, saturate(air)), hazeColor(dir), endlessVeil(positionWorld));
+      return vec4(outCol, covS);
     })();
     m.colorNode = shaded; // alpha is coverage: alpha-to-coverage under the scene pass's 4x MSAA
     return m;

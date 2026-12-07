@@ -8,7 +8,16 @@ type N = any;
 
 export const aerialUniforms = {
   h0: uniform(CITADEL_PLACEMENT.pos[1] + AERIAL.hazeH0Offset),
+  /** 0 in Descent, 1 in Endless: smoothly dissolves streamed world geometry into sky mist before the 640 m load edge. */
+  endlessMist: uniform(0),
 };
+
+/** 0..1 Endless distance veil (0 in Descent): dissolves streamed geometry into horizon sky mist by ~560 m. */
+export const endlessVeil = Fn(([p]: [N]) => {
+  const dist = length(p.sub(cameraPosition));
+  const t = smoothstep(float(250), float(565), dist);
+  return aerialUniforms.endlessMist.mul(t.mul(t));
+});
 
 /** Haze colour for a view direction: the sky directly behind, elevation floored at 0.5 deg. */
 export const hazeColor = Fn(([dir]: [N]) => {
@@ -48,4 +57,12 @@ export const applyAerial = Fn(([colIn, p, bandWeight]: [N, N, N]) => {
   const c1 = mix(colIn, sky, clamp(conv.mul(bandWeight), 0, 1));
   const T = hazeTransmit(p);
   return mix(hazeColor(dir), c1, T);
+});
+
+/** Aerial perspective for streamed world objects (fortress, cliffs, moss, birds): applies the Endless valley mist veil. */
+export const applyWorldAerial = Fn(([colIn, p, bandWeight]: [N, N, N]) => {
+  const base = applyAerial(colIn, p, bandWeight);
+  const dir = normalize(p.sub(cameraPosition));
+  const veil = endlessVeil(p);
+  return mix(base, hazeColor(dir), veil);
 });

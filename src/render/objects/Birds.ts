@@ -13,7 +13,7 @@ import {
 import { Fn, positionLocal, float, vec3, mix, attribute, normalWorld, faceDirection, dot, normalize, smoothstep, min, positionWorld, select, normalLocal } from 'three/tsl';
 import { col } from '../tsl/palette';
 import { sunDirNode } from '../tsl/sunVisibility';
-import { applyAerial } from '../tsl/aerial';
+import { applyWorldAerial } from '../tsl/aerial';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type N = any;
@@ -208,7 +208,7 @@ export class Birds {
       const upper: N = mix(col(LOOK.upperShade), col(LOOK.upperLit), sun.mul(0.75).add(0.25));
       const under: N = mix(col(LOOK.under), col(LOOK.underTip), min(part.x.mul(1.2), 1));
       const c: N = select(top, upper, under);
-      return applyAerial(c, positionWorld, float(LOOK.aerial));
+      return applyWorldAerial(c, positionWorld, float(LOOK.aerial));
     })();
     m.opacityNode = bird.y;
     this.mesh = new InstancedMesh(g, m, max);

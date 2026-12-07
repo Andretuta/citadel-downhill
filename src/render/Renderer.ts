@@ -328,6 +328,7 @@ export class GameView {
     const cp = this.citadel.group.position;
     skyUniforms.citadelAz.value = Math.atan2(cp.x + 100 - cam.position.x, -(cp.z - cam.position.z));
     aerialUniforms.h0.value = cp.y - 30;
+    aerialUniforms.endlessMist.value = this.course.kind === 'endless' ? 1 : 0;
     meadowUniforms.time.value = time;
     meadowUniforms.flowGain.value = p.flowGain;
     meadowUniforms.riderPos.value.set(snap.x, snap.y, snap.z);
