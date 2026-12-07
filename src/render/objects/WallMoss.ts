@@ -1183,7 +1183,7 @@ function* grow(spec: Spec, S: Samples, B: Samples | null, it: MossItem, env: Env
   const lq = new Vector3();
   const rnd = mulberry32(seedOf(pl) ^ (spec.kind === 'turret' ? 0x2545f491 : 0));
   const T = spec.large ? TURRET.large : TURRET.small;
-  const onWall = (x: number, z: number) => course.wallAt(z) && x > WALL_X + 0.35;
+  const onWall = (x: number, z: number) => course.wallAt(z) && x > course.wallX(z) + 0.35;
   const mat = new Matrix4();
   const eX = new Vector3(), eY = new Vector3(), eZ = new Vector3(), eT = new Vector3();
   const kidAcc = { mats: new FBuf(), inst: new FBuf() };
@@ -1301,7 +1301,7 @@ function* grow(spec: Spec, S: Samples, B: Samples | null, it: MossItem, env: Env
       drip = streak * (1 - smooth(Ls * 0.45, Ls, T.spring - lh)) * (0.5 + 0.5 * shade);
       vertical = Math.max(vertical, drip);
       band = smooth(T.spring - 1.3, T.spring - 0.5, lh) * (1 - smooth(T.spring - 0.05, T.spring + 0.2, lh)) * (0.25 + 0.75 * wet);
-      const dWall = course.wallAt(P.z) ? WALL_X + 0.85 - P.x : Infinity;
+      const dWall = course.wallAt(P.z) ? course.wallX(P.z) + 0.85 - P.x : Infinity;
       seam = (1 - smooth(0.2, 1.6 + 1.8 * wet, dWall)) * (1 - smooth(4 + 5 * wet, 12, hg));
       flank = shade * (0.3 + 0.5 * wet) * smooth(0.35, 0.8, vnoise(arc / 1.1, lh / 0.9, 31)) * (0.5 + 0.5 * mortar) * (1 - smooth(5, 10, hg));
     }

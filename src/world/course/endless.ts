@@ -48,21 +48,30 @@ export function endlessRecipe(seed: number): TrackRecipe {
         { amp: 1.6, wavelength: 255, phase: (seed % 19) * 0.33 },
       ],
     },
-    // Sweeping organic S-curves across the alpine meadow: starts near the rampart shoulder, sweeps
-    // wide into the sunlit valley, and bends back under the mossy wall so the view curves naturally
+    // Sweeping organic S-curves inside the curving 2D canyon
     line: {
-      x: -50,
-      clamp: [-108, 4],
+      x: -44,
+      clamp: [-104, 4],
       meander: [
-        { amp: 30, wavelength: 680 },
-        { amp: 10, wavelength: 410, phase: (seed % 13) * 0.25 },
+        { amp: 24, wavelength: 620 },
+        { amp: 10, wavelength: 370, phase: (seed % 13) * 0.25 },
       ],
     },
     width: 30,
     crossSlope: CROSS,
     valleyGrade: VALLEY_GRADE,
-    // one unbroken wall from its buried head to the end of the world
-    wall: { spans: [[WALL_START, -1e9]], approach: 120, inset: 30, shoulder: 28 },
+    // True 2D horizontal S-curving canyon: retaining wall, cliff, terrace and ridges all sweep ±90 m
+    // across the horizontal plane (~28 deg bends) so the canyon physically curves out of sight
+    wall: {
+      spans: [[WALL_START, -1e9]],
+      approach: 120,
+      inset: 30,
+      shoulder: 28,
+      curve: [
+        { amp: 68, wavelength: 860, phase: 0 },
+        { amp: 22, wavelength: 490, phase: (seed % 11) * 0.45 },
+      ],
+    },
     // bold eastern cliff bays that swing in and out to frame each bend
     cliff: { offset: CLIFF_X - WALL_X, wander: { amp: 95, wavelength: 520, seed: seed % 997 } },
     // taller, closer framing western ridges so curves disappear naturally behind pine-crested hills
@@ -93,7 +102,8 @@ export class EndlessGenerator {
   private lastPruneZ = 0;
 
   constructor(seed: number) {
-    const hf = new Heightfield(641, ENDLESS.windowRows, 1, -420, 200);
+    // Wider 768 m X span [-480, +288] accommodates the ±90 m 2D horizontal canyon S-curves cleanly
+    const hf = new Heightfield(768, ENDLESS.windowRows, 1, -480, 200);
     hf.rowLo = 0;
     hf.rowHi = 0;
     const c = (this.course = new Course('endless', hf));
@@ -102,6 +112,10 @@ export class EndlessGenerator {
     this.ground = new TerrainComposer(new TerrainProfile(spine), hf);
     c.spine = spine;
     c.wallBase = spine.y;
+    c.wallX = spine.wallX;
+    c.wallSlope = spine.wallSlope;
+    c.wallCurve = spine.wallCurveTerms;
+    c.boundsX = [-280, 200];
     c.start = { x: spine.x(-14), z: -14, heading: spine.heading(-14) };
     c.zones = [{ name: 'Endless', z0: 1e9, z1: -1e9 }];
     c.lineX = spine.x;
@@ -180,11 +194,11 @@ export class EndlessGenerator {
       wall: { ...recipe.wall, spans: [[WALL_START, hf.rowZ(r1) - horizonInset]], approach: 16, inset: horizonInset, growIn: 0 },
     });
     const hProf = new TerrainProfile(horizon);
-    // Overlapping horizon rows only change on the wall-shoulder side (x >= WALL_X - 36); brand-new
+    // Overlapping horizon rows only change on the wall-shoulder side (x >= wallX(z) - 36); brand-new
     // rows rasterise full width. Saves ~65% of horizon rasterisation work on every streaming tick.
-    const wallCol = Math.max(0, Math.floor(hf.xToCol(WALL_X - 36)));
     for (let r = r1; r < r2; r++) {
       const z = hf.rowZ(r);
+      const wallCol = Math.max(0, Math.floor(hf.xToCol(this.spine.wallX(z) - 36)));
       const c0 = r < prevRowHi ? wallCol : 0;
       const base = hf.idx(0, r);
       for (let c = c0; c < hf.nx; c++) hf.h[base + c] = hProf.height(hf.colX(c), z);

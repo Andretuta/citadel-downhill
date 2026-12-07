@@ -77,7 +77,7 @@ export function bankGround(p: Placement, spec: BankSpec, x: number, z: number, h
   if (top <= h) return h;
   // the meadow where the authored bank would end (N.w out from the stone, along this point's ray)
   const ext = Math.max(d, 1e-3), toe = N.w * scale;
-  if (spec.kind === 'bay') { toeX = x + (d - toe); toeZ = z; } else {
+  if (spec.kind === 'bay') { toeX = x + (d - toe) * co; toeZ = z - (d - toe) * si; } else {
     const cx = p.x, cz = p.z, r = Math.hypot(x - cx, z - cz) || 1e-3;
     toeX = cx + ((x - cx) / r) * (r - ext + toe); toeZ = cz + ((z - cz) / r) * (r - ext + toe);
   }
@@ -94,23 +94,40 @@ export function bankGround(p: Placement, spec: BankSpec, x: number, z: number, h
  * `base` and `prior` are the ground the banks are laid on: the profile and the stamps already down
  * (a snapshot, so a bank never reads itself).
  */
-export function bankStamps(pieces: readonly Placement[], base: (x: number, z: number) => number, prior: readonly Stamp[]): Stamp[] {
+export function bankStamps(pieces: readonly Placement[], base: (x: number, z: number) => number, prior: readonly Stamp[], wallX?: (z: number) => number): Stamp[] {
   const before = prior.slice();
-  const meadow = (x: number, z: number) => applyStamps(before, x, z, base(x, z));
+  const meadow = (x: number, z: number) => applyStamps(before, x, z, base(x, z), wallX);
   const out: Stamp[] = [];
   for (const p of pieces) {
     const spec = BANK_SPECS[p.asset];
     if (!spec) continue;
-    // the return bay at a wall head runs back into the embankment: its foot is the hill itself
-    if (spec.kind === 'bay' && Math.abs(p.rotY) > 1e-3) continue;
+    // the 90-deg return bay at a wall head runs back into the embankment: its foot is the hill itself
+    if (spec.kind === 'bay' && Math.abs(p.rotY) > 1.2) continue;
     const reach = 16;
-    const zr = spec.kind === 'bay' ? [p.z + 1, p.z - 24 * p.sz - 1] : [p.z + reach, p.z - reach];
+    let x0: number, x1: number, z0: number, z1: number;
+    if (spec.kind === 'bay') {
+      const len = 24 * p.sz;
+      const co = Math.cos(p.rotY), si = Math.sin(p.rotY);
+      const ex = p.x - len * si, ez = p.z - len * co;
+      const minX = Math.min(p.x, ex), maxX = Math.max(p.x, ex);
+      const minZ = Math.min(p.z, ez), maxZ = Math.max(p.z, ez);
+      x0 = minX - reach - 6;
+      x1 = maxX + 1.01 + Math.abs(si) * reach;
+      z0 = maxZ + 1 + Math.abs(si) * reach;
+      z1 = minZ - 1 - Math.abs(si) * reach;
+    } else {
+      x0 = p.x - reach - 6;
+      x1 = p.x + reach;
+      z0 = p.z + reach;
+      z1 = p.z - reach;
+    }
     out.push({
-      // the meadow side, up to and including the height column hidden inside the masonry at
-      // WALL_X + 1: left at the old step height, the last metre of ground sloped down to it right at
-      // the battered face and bared a metre of foundation course under the crest
-      x0: WALL_X - reach - 6, x1: WALL_X + (spec.kind === 'bay' ? 1.01 : 0.5), z0: zr[0], z1: zr[1],
-      fn: (x, z, h) => Math.max(h, bankGround(p, spec, x, z, h, meadow)),
+      x0, x1, z0, z1,
+      fn: (x, z, h) => {
+        const wx = wallX ? wallX(z) : WALL_X;
+        if (x > wx + (spec.kind === 'bay' ? 1.01 : 0.5)) return h;
+        return Math.max(h, bankGround(p, spec, x, z, h, meadow));
+      },
       protect: 'foot',
       tag: `bank:${p.asset}`,
     });

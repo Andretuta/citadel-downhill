@@ -404,8 +404,9 @@ export class CameraDirector {
 
     // --- side step off the wall / rail
     // (the wall is always on the rider's right; a rail is stepped off on its open side)
-    if (mode === 'wall' || (mode === 'grind' && s.x > WALL_X - 3)) this.sideSign = -1;
-    else if (mode === 'grind') this.sideSign = -Math.sign(s.x - WALL_X || -1);
+    const wxS = course.wallX(s.z);
+    if (mode === 'wall' || (mode === 'grind' && s.x > wxS - 3)) this.sideSign = -1;
+    else if (mode === 'grind') this.sideSign = -Math.sign(s.x - wxS || -1);
     const sideT = this.sideSign * (RIG.wallSide * w.wall + RIG.railSide * w.rail) * staged;
     this.side = first ? sideT : damp(this.side, sideT, 0.12, dt);
     const side = this.side;
@@ -439,7 +440,8 @@ export class CameraDirector {
     let pz = tailZ + rz * side;
     let py = this.yS + height + this.rise + this.crest + dip;
     // keep out of the masonry: on the meadow side of the wall unless the rider is up on the walkway
-    if (course.wallAt(pz) && s.x < WALL_X - 0.2 && py < course.wallTop(pz) + 0.5) px = Math.min(px, WALL_X - RIG.wallGap);
+    const wxCam = course.wallX(pz);
+    if (course.wallAt(pz) && s.x < course.wallX(s.z) - 0.2 && py < course.wallTop(pz) + 0.5) px = Math.min(px, wxCam - RIG.wallGap);
     const gCam = course.heightAt(px, pz, py + 2);
     py = Math.max(py, gCam + RIG.clearance);
 

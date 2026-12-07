@@ -22,15 +22,16 @@ export function paintMap(course: Course, r0: number, r1: number, o: PaintOpts) {
   for (let r = r0; r < r1; r++) {
     const z = hf.rowZ(r);
     const wall = course.wallAt(z);
+    const wx = course.wallX(z);
     const lx = o.lineX(z);
     for (let c = 0; c < hf.nx; c++) {
       const x = hf.colX(c);
       const k = hf.idx(c, r) * 4;
       const stone = o.stone(x, z);
       let grass = 1 - stone;
-      if (wall && x > WALL_X - 0.5 && x < WALL_X + WALL_THICK + 0.5) grass = 0;
+      if (wall && x > wx - 0.5 && x < wx + WALL_THICK + 0.5) grass = 0;
       // Fast path for far western ridges & cliff embankment where flower drifts & buttercup hints never read
-      if (stone === 0 && (x < -160 || x > WALL_X + 6)) {
+      if (stone === 0 && (x < wx - 190 || x > wx + 6)) {
         m[k] = Math.round(grass * 255);
         m[k + 1] = 0;
         m[k + 2] = 0;

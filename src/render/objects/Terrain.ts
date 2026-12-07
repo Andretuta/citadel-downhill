@@ -1,9 +1,9 @@
 // Terrain surface: three camera-snapped grids displaced on the GPU from the world height array.
 // The near grid matches the sim's triangulation exactly. Carries the look alone beyond 180 m.
-import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute, Mesh, MeshBasicNodeMaterial, Group, Vector3 } from 'three/webgpu';
+import { BufferGeometry, Float32BufferAttribute, Uint32BufferAttribute, Mesh, MeshBasicNodeMaterial, Group, Vector3, Vector4 } from 'three/webgpu';
 import {
   Fn, uniform, positionLocal, positionWorld, cameraPosition, vec2, vec3, vec4, float, normalize, varying, mix, max, abs, smoothstep, Discard, If,
-  mrt, saturate, dot, select, length, floor, step, exp,
+  mrt, saturate, dot, select, length, floor, step, exp, sin,
 } from 'three/tsl';
 import { MEADOW, CITADEL, SHADOW, SUN_DIR, EMBANK } from '../../config/look';
 import { col } from '../tsl/palette';
@@ -60,6 +60,19 @@ export interface GroundShading {
  * Shared sunVis for ground-level things: dynamic map near, baked ceiling everywhere. The meadow
  * takes the fixed bilinear kernel: grass shadows are a clean velvet edge, never a stipple.
  */
+/** GPU mirror of Course.wallX(z) = WALL_X + a1*sin(z*k1+ph1) + a2*sin(z*k2+ph2) (0 on Descent). */
+export const wallCurveUniforms = {
+  u0: uniform(new Vector4(0, 0, 0, 0)), // (a1, k1, ph1, a2)
+  u1: uniform(new Vector4(0, 0, 0, 0)), // (k2, ph2, 0, 0)
+};
+
+export const wallXNode = (z: N): N => {
+  const u0 = wallCurveUniforms.u0, u1 = wallCurveUniforms.u1;
+  return float(WALL_X)
+    .add(u0.x.mul(sin(z.mul(u0.y).add(u0.z))))
+    .add(u0.w.mul(sin(z.mul(u1.x).add(u1.y))));
+};
+
 export const groundVis = (sh: GroundShading, p: N, heightAbove: N, taps: number = SHADOW.groundTaps) => {
   const ceil = sh.terrain.ceilingAt(p.xz);
   const ceilVis = smoothstep(ceil.sub(0.09), ceil.add(0.09), heightAbove);
@@ -70,27 +83,20 @@ export const groundVis = (sh: GroundShading, p: N, heightAbove: N, taps: number 
     const dynVis = sh.dyn.visibilitySmooth(p, taps);
     vis.assign(mix(dynVis.mul(ceilVis), ceilVis, far));
   });
-  If(p.x.greaterThan(WALL_X + 8), () => {
-    const shade = spurShade(p.xz).mul(mix(float(EMBANK.openHill), float(1), wallStands(sh, p.z)));
+  const wx = wallXNode(p.z);
+  If(p.x.greaterThan(wx.add(8)), () => {
+    const shade = spurShade(p.xz, wx).mul(mix(float(EMBANK.openHill), float(1), wallStands(sh, p.z, wx)));
     vis.assign(vis.mul(float(1).sub(shade)));
   });
   return vis;
 };
 
 /** 1 where the retaining wall stands at this z (the sun ceiling is several metres tall at its face), 0 on the open hill. */
-export const wallStands = (sh: GroundShading, z: N): N => smoothstep(4, 9, sh.terrain.ceilingAt(vec2(WALL_X - 0.6, z)));
+export const wallStands = (sh: GroundShading, z: N, wx: N = wallXNode(z)): N => smoothstep(4, 9, sh.terrain.ceilingAt(vec2(wx.sub(0.6), z)));
 
-/**
- * The escarpment's own shade, on the embankment only. The cliff never shades the rideable meadow
- * (SPEC §2), but the grass bank between the parapet and the rock lies at its foot: the upper part
- * of the bank is solid cliff shadow with a hard edge (the cliff's skyline thrown down), and below
- * it a sunlit emerald ribbon runs along behind the battlements. The cliff's spurs reach further:
- * each throws a tongue of the same shade down across the ribbon on the sun's diagonal, tapering to
- * a point. Zero everywhere on the meadow side of the wall. Distances are in `EMBANK`.
- */
 const SHADE_FROM = tweak('embankEdge', EMBANK.shadeFrom);
-export const spurShade = (xz: N): N => {
-  const d = xz.x.sub(WALL_X);
+export const spurShade = (xz: N, wx: N = wallXNode(xz.y)): N => {
+  const d = xz.x.sub(wx);
   // shadows run down-sun: constant along (z - x * sunZ / sunX)
   const along = xz.y.sub(xz.x.mul(SUN_DIR[2] / SUN_DIR[0]));
   const sky = vnoise2(vec2(along.div(23), 0.5).add(vec2(8.3, 2.1)));
@@ -100,16 +106,12 @@ export const spurShade = (xz: N): N => {
   return smoothstep(edge.sub(EMBANK.feather), edge.add(EMBANK.feather), d).mul(0.97);
 };
 
-/**
- * Contact shade on the grass, a multiplier: the dark seam where the retaining wall meets the
- * meadow (the wall is there wherever the sun ceiling stands several metres tall at its face), and
- * the ellipse under the bike. Both are analytic, so they hold at any distance from the sun map.
- */
 export const groundContact = (sh: GroundShading, xz: N): N => {
   const wall = float(0).toVar();
+  const wx = wallXNode(xz.y);
   // exp(-10 / 1.25) = 0.00033: skip wallStands (ceilingAt texture fetch) + exp() on ~90% of the meadow
-  If(xz.x.greaterThan(WALL_X - 10), () => {
-    wall.assign(exp(max(float(WALL_X).sub(xz.x), 0).negate().div(1.25)).mul(wallStands(sh, xz.y)).mul(MEADOW.contactWall));
+  If(xz.x.greaterThan(wx.sub(10)), () => {
+    wall.assign(exp(max(wx.sub(xz.x), 0).negate().div(1.25)).mul(wallStands(sh, xz.y, wx)).mul(MEADOW.contactWall));
   });
   return float(1).sub(max(wall, riderContact(xz)));
 };
@@ -147,11 +149,14 @@ export class Terrain {
     if (spacing > 1) {
       // The retaining wall is a 12.7 m step that lives inside the wall body. A coarse grid cannot
       // hold a step: it smears it into a ramp that pokes out of the wall base as dark triangles.
-      // Pull the one grid column that lands in the step onto the wall face instead.
+      // Pull grid columns spanning the step onto the meadow side of the wall face instead.
       const z = wxz.y;
-      const lift = T.heightAt(vec2(WALL_X + 1.6, z)).sub(T.heightAt(vec2(WALL_X - 0.5, z)));
-      const inStep = abs(wxz.x.sub(WALL_X + 1)).lessThan(spacing * 0.5 + 0.01).and(lift.greaterThan(6));
-      wxz = vec2(select(inStep, float(WALL_X - 0.02), wxz.x), z);
+      const wx = wallXNode(z);
+      const curved = abs(wallCurveUniforms.u0.x).add(abs(wallCurveUniforms.u0.w)).greaterThan(0.01);
+      const stepCenter = select(curved, wx.add(3.2), wx.add(1.0));
+      const lift = T.heightAt(vec2(stepCenter.add(1.2), z)).sub(T.heightAt(vec2(wx.sub(0.5), z)));
+      const inStep = wxz.x.greaterThan(wx.sub(0.5)).and(wxz.x.lessThan(stepCenter.add(spacing * 0.5 + 0.5))).and(lift.greaterThan(6));
+      wxz = vec2(select(inStep, wx.sub(0.02), wxz.x), z);
     }
     const h = T.heightAt(wxz);
     m.positionNode = vec3(wxz.x, h, wxz.y);

@@ -506,10 +506,11 @@ export class Game {
       }
       telemetry.simTickMs = ticks ? +((performance.now() - tStart) / ticks).toFixed(3) : telemetry.simTickMs;
       this.course.stream?.(this.s.z);
-      // endless: the Citadel hangs on the horizon at 0.985x
+      // endless: the Citadel hangs on the horizon at 0.985x, gently following the curved valley axis
       if (this.course.kind === 'endless') {
         const off = this.s.z * 0.985;
-        this.view.citadel.group.position.set(CITADEL_PLACEMENT.pos[0], CITADEL_PLACEMENT.pos[1] + (endlessBaseY(off) - 300), CITADEL_PLACEMENT.pos[2] + off);
+        const xShift = (this.course.wallX(this.s.z) - 30) * 0.45;
+        this.view.citadel.group.position.set(CITADEL_PLACEMENT.pos[0] + xShift, CITADEL_PLACEMENT.pos[1] + (endlessBaseY(off) - 300), CITADEL_PLACEMENT.pos[2] + off);
         this.slideCitadelShadow();
         // the range slides with the horizon too (snapped, so its two instance matrices rarely change)
         const mz = Math.round(off / 8) * 8;

@@ -38,12 +38,12 @@ export const band = (d: number, half: number, soft: number) => 1 - sstep(half, h
 
 /** Wall-protection weight at x: 1 on the meadow, 0 at the wall face. */
 export const WALL_GUARD = { far: WALL_X - 15, near: WALL_X - 6 };
-export const wallKeep = (x: number) => 1 - sstep(WALL_GUARD.far, WALL_GUARD.near, x);
+export const wallKeep = (x: number, wx = WALL_X) => 1 - sstep(wx - 15, wx - 6, x);
 /**
  * Unprotected stamps (seat pads) grade right up to the masonry but stop at its face: the wall
  * body and the walk behind it belong to the terrace, never to a meadow feature.
  */
-export const faceKeep = (x: number) => (x < WALL_X - 0.5 ? 1 : 0);
+export const faceKeep = (x: number, wx = WALL_X) => (x < wx - 0.5 ? 1 : 0);
 
 /** Memoise a line lookup per row (rasterise walks a row at constant z). */
 function rowCache(cx: (z: number) => number) {
@@ -292,8 +292,9 @@ export const L = {
  * Evaluate a stamp stack at one point (the same arithmetic the rasteriser runs per cell), honouring
  * wall protection. `stamps` must be the ordered list.
  */
-export function applyStamps(stamps: readonly Stamp[], x: number, z: number, h: number): number {
-  const keep = wallKeep(x), face = faceKeep(x);
+export function applyStamps(stamps: readonly Stamp[], x: number, z: number, h: number, wallX?: (z: number) => number): number {
+  const wx = wallX ? wallX(z) : WALL_X;
+  const keep = wallKeep(x, wx), face = faceKeep(x, wx);
   for (let i = 0; i < stamps.length; i++) {
     const s = stamps[i];
     if (z > s.z0 || z < s.z1 || x < s.x0 || x > s.x1) continue;
@@ -306,13 +307,18 @@ export function applyStamps(stamps: readonly Stamp[], x: number, z: number, h: n
 /**
  * Rasterise rows [r0, r1) of a heightfield: base(x,z) then every overlapping stamp in order.
  */
-export function rasterise(hf: Heightfield, r0: number, r1: number, base: (x: number, z: number) => number, stamps: Stamp[]) {
+export function rasterise(hf: Heightfield, r0: number, r1: number, base: (x: number, z: number) => number, stamps: Stamp[], wallX?: (z: number) => number) {
   const nx = hf.nx;
-  const keep = new Float32Array(nx), face = new Float32Array(nx);
-  for (let c = 0; c < nx; c++) { keep[c] = wallKeep(hf.colX(c)); face[c] = faceKeep(hf.colX(c)); }
+  const straight = !wallX;
+  const keep = straight ? new Float32Array(nx) : null;
+  const face = straight ? new Float32Array(nx) : null;
+  if (keep && face) {
+    for (let c = 0; c < nx; c++) { keep[c] = wallKeep(hf.colX(c)); face[c] = faceKeep(hf.colX(c)); }
+  }
   const active: Stamp[] = [];
   for (let r = r0; r < r1; r++) {
     const z = hf.rowZ(r);
+    const wx = wallX ? wallX(z) : WALL_X;
     active.length = 0;
     for (let i = 0; i < stamps.length; i++) {
       const s = stamps[i];
@@ -325,7 +331,8 @@ export function rasterise(hf: Heightfield, r0: number, r1: number, base: (x: num
         const s = active[i];
         if (x >= s.x0 && x <= s.x1) {
           const v = s.fn(x, z, h);
-          h = h + (v - h) * (s.protect === 'foot' ? 1 : s.protect === false ? face[c] : keep[c]);
+          const w = s.protect === 'foot' ? 1 : s.protect === false ? (face ? face[c] : faceKeep(x, wx)) : (keep ? keep[c] : wallKeep(x, wx));
+          h = h + (v - h) * w;
         }
       }
       hf.h[hf.idx(c, r)] = h;

@@ -14,7 +14,7 @@ import { SunMap, makeCasterMaterial, LAYER_CASTER, LAYER_CITADEL, LAYER_KIT } fr
 import { meadowUniforms } from './tsl/wind';
 import { PHYS } from '../config/tuning';
 import { aerialUniforms } from './tsl/aerial';
-import { Terrain } from './objects/Terrain';
+import { Terrain, wallCurveUniforms } from './objects/Terrain';
 import { Meadow } from './objects/Meadow';
 import { MeadowCache } from './objects/MeadowCache';
 import { GrassShells } from './objects/GrassShells';
@@ -122,6 +122,7 @@ export class GameView {
     this.isWebGPU = !!(this.renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend;
     this.scene.backgroundNode = skyBackground(positionLocal);
     this.course = course;
+    this.syncWallCurve(course);
     this.terrainGPU = new TerrainGPU(course.hf);
     this.trail = new TrailMap();
     this.meadowCache = new MeadowCache();
@@ -155,6 +156,7 @@ export class GameView {
 
   setCourse(course: Course) {
     this.course = course;
+    this.syncWallCurve(course);
     this.scene.remove(this.terrain.group, this.meadow.group);
     this.terrain.dispose();
     this.meadow.dispose();
@@ -185,6 +187,23 @@ export class GameView {
    * been rebuilt (course change, Endless streaming), or on the first frame. Receivers fade it out by
    * camera distance well inside its far edge, so a refit never shows.
    */
+  private syncWallCurve(course: Course) {
+    const t0 = course.wallCurve[0];
+    const t1 = course.wallCurve[1];
+    wallCurveUniforms.u0.value.set(
+      t0 ? t0.amp : 0,
+      t0 ? (Math.PI * 2) / t0.wavelength : 0,
+      t0 ? t0.phase : 0,
+      t1 ? t1.amp : 0,
+    );
+    wallCurveUniforms.u1.value.set(
+      t1 ? (Math.PI * 2) / t1.wavelength : 0,
+      t1 ? t1.phase : 0,
+      0,
+      0,
+    );
+  }
+
   private updateWide(cam: Vector3) {
     const dx = cam.x - this.wideAt.x, dz = cam.z - this.wideAt.z;
     const moved = !Number.isFinite(this.wideAt.x) || dx * dx + dz * dz >= SHADOW.wideStep * SHADOW.wideStep;
@@ -201,7 +220,7 @@ export class GameView {
       }
     }
     const z = cam.z - SHADOW.wideAhead;
-    this.tmpWideCenter.set(WALL_X + WALL_THICK / 2, this.course.wallBase(z) + MERLON_H * 0.5, z);
+    this.tmpWideCenter.set(this.course.wallX(z) + WALL_THICK / 2, this.course.wallBase(z) + MERLON_H * 0.5, z);
     this.wide.fit(this.tmpWideCenter, SHADOW.wideDepth);
     this.wide.render(this.renderer, this.scene, this.casterMat, this.casterCam);
     this.wideAt.copy(cam);
@@ -218,7 +237,7 @@ export class GameView {
     ];
     for (const u of this.course.updrafts) flocks.push({ x: u.x, y: u.y1 - 20, z: u.z, r: u.r, count: 10, scale: 0.7, dy: 5 });
     // a few wheeling over the embankment along the wall line (frame 06)
-    for (let z = -700; z > -2600; z -= 380) flocks.push({ x: WALL_X + 20, y: this.course.wallBase(z) + 45, z, r: 14, count: 4, scale: 0.6, dy: 6 });
+    for (let z = -700; z > -2600; z -= 380) flocks.push({ x: this.course.wallX(z) + 20, y: this.course.wallBase(z) + 45, z, r: 14, count: 4, scale: 0.6, dy: 6 });
     this.birds.setFlocks(flocks);
     // roosts wherever the rampart stands: alternately on the merlons and on a ledge of the cliff
     // above the embankment. They flush as the rider comes past (Birds.flush).
@@ -228,9 +247,10 @@ export class GameView {
       if (!course.wallAt(z)) return null;
       const h = Math.abs(Math.sin(k * 12.9898) * 43758.5453) % 1;
       const base = course.wallBase(z);
+      const wx = course.wallX(z);
       return k % 3 === 2
-        ? { x: CLIFF_X - 3, y: base + MERLON_H + 14 + h * 16, z, outX: -1, outZ: 0, count: 6 + Math.round(h * 4), scale: 0.62 }
-        : { x: WALL_X + 0.4, y: base + MERLON_H + 0.3, z, outX: -1, outZ: 0, count: 7 + Math.round(h * 5), scale: 0.55 };
+        ? { x: wx + (CLIFF_X - WALL_X) - 3, y: base + MERLON_H + 14 + h * 16, z, outX: -1, outZ: 0, count: 6 + Math.round(h * 4), scale: 0.62 }
+        : { x: wx + 0.4, y: base + MERLON_H + 0.3, z, outX: -1, outZ: 0, count: 7 + Math.round(h * 5), scale: 0.55 };
     });
   }
 

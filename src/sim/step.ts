@@ -91,7 +91,7 @@ function wallStoneX(course: Course, z: number, h: number) {
       off -= (off - WALL.doorFace) * k;
     }
   }
-  return WALL_X + off;
+  return course.wallX(z) + off;
 }
 
 /** The player is flying a rotation (spin or flip) that has not come round yet. */
@@ -439,7 +439,7 @@ function ground(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number, hea
   }
 
   // wall draft
-  s.draft = course.wallAt(s.z) && s.x > WALL_X - WALL.draftDist && v > 14;
+  s.draft = course.wallAt(s.z) && s.x > course.wallX(s.z) - WALL.draftDist && v > 14;
   if (s.draft) lineTick(s, 'draft', SCORE.draftPerS, dt);
 
   // bell
@@ -529,7 +529,11 @@ function hop(s: RiderState, ctx: SimContext, kind: 'light' | 'release', charge: 
   // Carving at the rampart, the hop goes up the wall: the meadow lies below the wall's foot, so it
   // pops whatever it takes to clear the plinth.
   const course = ctx.course;
-  const wallHop = kind === 'light' && (s.steerCmd > 0.25 || s.vx > 2.5) && s.speed >= WALL.entrySpeed && WALL_X - s.x < WALL.hopReach && s.x < WALL_X
+  const wxHop = course.wallX(s.z);
+  const wsHop = course.wallSlope(s.z);
+  const invHop = wsHop === 0 ? 1 : 1 / Math.hypot(1, wsHop);
+  const vInHop = s.vx * invHop - s.vz * wsHop * invHop;
+  const wallHop = kind === 'light' && (s.steerCmd > 0.25 || vInHop > 2.5) && s.speed >= WALL.entrySpeed && (wxHop - s.x) * invHop < WALL.hopReach && s.x < wxHop
     && course.wallAt(s.z) && course.wallAt(s.z - 6);
   if (wallHop) {
     const rise = course.wallBase(s.z) + WALL.entryMin + WALL.hopClear - s.y;
@@ -1160,14 +1164,19 @@ function tryWall(s: RiderState, ctx: SimContext): boolean {
   if (!course.wallAt(s.z) || !course.wallAt(s.z - 6)) return false;
   const hs = Math.hypot(s.vx, s.vz);
   if (hs < WALL.entrySpeed) return false;
-  const dist = WALL_X - s.x;
+  const wx = course.wallX(s.z);
+  const ws = course.wallSlope(s.z);
+  const inv = ws === 0 ? 1 : 1 / Math.hypot(1, ws);
+  const dist = (wx - s.x) * inv;
   if (dist < -0.2 || dist > WALL.entryDist) return false;
   const h = s.y - course.wallBase(s.z);
   if (h < WALL.entryMin || h > WALL.yMax + 2) return false;
   // a hop aimed at the wall is taken however it arrives (it may already have brushed the face)
   const seek = s.wallSeek > 0;
-  if (s.vx <= (seek ? -1 : 0)) return false;
-  const ang = Math.atan2(s.vx, -s.vz);
+  const vIn = s.vx * inv - s.vz * ws * inv;
+  const vTan = -s.vx * ws * inv - s.vz * inv;
+  if (vIn <= (seek ? -1 : 0)) return false;
+  const ang = Math.atan2(vIn, Math.max(0.01, vTan));
   if (ang > (seek ? WALL.seekAngle : WALL.angleMax)) return false;
   if (!seek && ang < WALL.angleMin * (ctx.pure ? 1 : 0.5)) return false;
   s.wallSeek = 0;
@@ -1176,15 +1185,14 @@ function tryWall(s: RiderState, ctx: SimContext): boolean {
   s.mode = 'wall';
   s.wallT = 0;
   // a low entry is lifted into the rideable band, above the rubble plinth
-  const lift = Math.min(WALL.entryLiftMax, s.vx * WALL.entryLiftK);
+  const lift = Math.min(WALL.entryLiftMax, vIn * WALL.entryLiftK);
   const need = h < WALL.yMin + 0.8 ? Math.sqrt(2 * G * 0.6 * (WALL.yMin + 0.8 - h)) : 0;
   s.vy = Math.min(9, Math.max(s.vy + lift * 0.5, lift, need));
-  s.vx = Math.max(s.vx, 0);
   // the tyres cross what is left of the gap at the speed they came in with
-  s.wallIn = clamp(Math.max(s.vx, (dist + 1.45) / WALL.plantTime), 7, 20);
+  s.wallIn = clamp(Math.max(Math.max(vIn, 0), (dist + 1.45) / WALL.plantTime), 7, 20);
   s.speed = hs;
-  s.vx = 0;
-  s.vz = -hs;
+  s.vx = -ws * inv * hs;
+  s.vz = -inv * hs;
   s.squashV += 5;
   ctx.ev.emit({ type: 'wallStart' });
   ctx.ev.emit({ type: 'callout', text: 'WALL RIDE' });
@@ -1216,10 +1224,12 @@ function wall(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
   const v0 = Math.max(s.speed, 6);
   const drag = WALL.dragConst + PHYS.dragUpright * WALL.dragK * flowDraft(s) * (heavy ? 0.6 : 1) * s.speed * s.speed;
   s.speed = Math.max(0, s.speed - (drag + ((s.vy > 0 ? WALL.climbCost : WALL.dropGain) * G * s.vy) / v0) * dt);
-  s.z -= s.speed * dt;
+  const ws = course.wallSlope(s.z);
+  const inv = ws === 0 ? 1 : 1 / Math.hypot(1, ws);
+  s.z -= inv * s.speed * dt;
   s.y += s.vy * dt;
-  s.vz = -s.speed; s.vx = 0;
-  s.heading = 0;
+  s.vz = -inv * s.speed; s.vx = -ws * inv * s.speed;
+  s.heading = ws === 0 ? 0 : -Math.atan(ws);
   const base = wallFoot(course, s.z);
   let h = s.y - base;
   // the merlon tops are as high as the face goes
@@ -1252,10 +1262,11 @@ function wall(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
     b = Math.max(b, front - lever, rear + lever);
     if (b > bump) { bump = b; slope = sl; gap = Math.min(b + lever - front, b - lever - rear); }
   }
-  s.x = dampRate(s.x, WALL_X - WALL.faceGap - swell, WALL.faceRate, dt);
+  const wxNow = course.wallX(s.z);
+  s.x = dampRate(s.x, wxNow - (WALL.faceGap + swell) / inv, WALL.faceRate, dt);
   // Render: where the stone under the tyres is, as an offset toward +X from the sim's line. The
   // tyres close on it at the speed the bike came in with, easing into the contact, then stay planted.
-  const want = stone - bump - WALL.faceSkin - s.x;
+  const want = (stone - bump - WALL.faceSkin - s.x) * inv;
   if (s.wallIn > 0) {
     const left = want - s.wallFace;
     s.wallFace = Math.min(want, s.wallFace + Math.min(s.wallIn, 1 + left * 28) * dt);
@@ -1263,8 +1274,8 @@ function wall(s: RiderState, inp: InputFrame, ctx: SimContext, dt: number) {
   } else s.wallFace = want;
   // tyres on stone (the face, the postern's surround, the crown of a drum), or in the air on the
   // way onto one of them
-  const plain = WALL_X + profile(WALL.faceProfile, h);
-  const lift = plain - stone, full = plain - (WALL_X + WALL.doorFace);
+  const plain = wxNow + profile(WALL.faceProfile, h);
+  const lift = plain - stone, full = plain - (wxNow + WALL.doorFace);
   const air = Math.max(gap, lift > 0 ? Math.min(lift, Math.max(0, full - lift)) : 0);
   s.wallGrip = s.wallIn > 0 ? 0 : 1 - smoothstep(WALL.gripNear, WALL.gripFar, air);
   // and the bike points along its line as that swells out and back (+ = nose away from the wall);

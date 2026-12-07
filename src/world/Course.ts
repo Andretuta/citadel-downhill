@@ -66,6 +66,12 @@ export class Course {
   version = 0;
   /** Meadow height at the wall face. */
   wallBase: (z: number) => number = () => 0;
+  /** World X of the retaining wall's meadow face at z (constant WALL_X on Descent, 2D S-curve on Endless). */
+  wallX: (z: number) => number = () => WALL_X;
+  /** Horizontal slope d(wallX)/dz of the retaining wall at z (0 on Descent). */
+  wallSlope: (z: number) => number = () => 0;
+  /** Harmonic curve terms driving wallX(z) = WALL_X + sum(amp * sin(z * 2pi/wavelength + phase)), mirrored on the GPU. */
+  wallCurve: ReadonlyArray<{ amp: number; wavelength: number; phase: number }> = [];
   /** Height used while placing features (endless: exact stamp evaluation ahead of rasterisation). */
   placeHeight: ((x: number, z: number) => number) | null = null;
   /** Endless streaming hook. */
@@ -162,16 +168,18 @@ export class Course {
   groundAt(x: number, z: number, yRef: number, out: GroundHit): GroundHit {
     let sx = x;
     let walkway = false;
+    const wx = this.wallX(z);
+    const stepOff = this.wallCurve.length ? 3.201 : 1.001;
     if (this.wallAt(z)) {
       const top = this.wallTop(z);
-      if (yRef > top - 2.0 && x >= WALL_X - 0.6) {
-        if (x < WALL_X + 1.001) sx = WALL_X + 1.001;
-        walkway = x < WALL_X + 6.5;
-      } else if (x > WALL_X - 1.001 && x < WALL_X + 3) sx = WALL_X - 1.001;
+      if (yRef > top - 2.0 && x >= wx - 0.6) {
+        if (x < wx + stepOff) sx = wx + stepOff;
+        walkway = x < wx + 6.5;
+      } else if (x > wx - 1.001 && x < wx + 3.5) sx = wx - 1.001;
     }
     this.hf.sample(sx, z, out);
     // on the wall-walk the wheels run on the kit's paving; the terrace under it is recessed (types WALK_RECESS)
-    if (walkway && x < WALL_X + WALL_BODY) {
+    if (walkway && x < wx + WALL_BODY) {
       const paving = this.wallBase(z) + WALK_STONE;
       if (paving > out.h) out.h = paving;
     }
@@ -236,9 +244,12 @@ export class Course {
     if (this.wallAt(z)) {
       const top = this.wallTop(z);
       if (y < top - 0.6) {
-        const pen = x + radius - WALL_X;
+        const wx = this.wallX(z);
+        const ws = this.wallSlope(z);
+        const inv = ws === 0 ? 1 : 1 / Math.hypot(1, ws);
+        const pen = (x - wx) * inv + radius;
         if (pen > 0 && pen < 4 && pen > out.depth) {
-          out.hit = true; out.depth = pen; out.nx = -1; out.nz = 0; out.collider = null; out.wall = true;
+          out.hit = true; out.depth = pen; out.nx = -inv; out.nz = ws * inv; out.collider = null; out.wall = true;
         }
       }
     }

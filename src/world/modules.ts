@@ -466,7 +466,7 @@ export function gapJump(ctx: LevelCtx, z0: number, o: { lip: number; ramp: numbe
   const lip = o.lip * (1 + 0.1 * ctx.difficulty);
   ctx.ground.add(L.profile(() => x, z0, o.ramp + 3, o.halfW, 6, (d) => (d <= o.ramp ? lip * Math.pow(d / o.ramp, 1.7) : lip * (1 - (d - o.ramp) / 3)), x, x, 'gap-kicker'));
   const zA = lipZ - 3, zB = zA - o.gap;
-  const xa = x - o.halfW - 6, xb = Math.min(x + o.halfW + 6, WALL_X - 30);
+  const xa = x - o.halfW - 6, xb = Math.min(x + o.halfW + 6, ctx.spine.wallX(lipZ) - 30);
   const floorAt = (z: number) => ctx.ground.height(x, z) - o.depth;
   const fA = floorAt(zA), fB = floorAt(zB);
   ctx.ground.add(L.ravine(xa, xb, zA - 4, zB + 4, (z) => fA + ((z - zA) / (zB - zA)) * (fB - fA), 10, 6));
@@ -556,7 +556,7 @@ export function bastionWallRide(ctx: LevelCtx, z: number, o: { rotY?: number; sx
     for (let i = 0; i < 6 && !(sp.wallAt(at(k) + runIn) && sp.wallAt(at(k) - 90) && sp.wallLift(at(k) + runIn) < 0.3); i++) k++;
     zp = at(k);
   }
-  const lipX = WALL_X - BASTION.clear - halfW * co;
+  const lipX = sp.wallX(zp) - BASTION.clear - halfW * co;
   const x = o.x ?? lipX - fx * 18;
   const h = ctx.ground.height;
   // one plane: the natural grade read along the run, from the apron's head to under the lip
@@ -616,7 +616,6 @@ export function adaptiveViaduct(ctx: LevelCtx, z0: number, o: {
   const sp = ctx.spine;
   const g = ctx.ground;
   const L36 = o.spanLen ?? 36;
-  const x = o.x ?? sp.x(z0);
   const name = o.name ?? 'Aqueduct';
   // span layout
   const spans: [number, number][] = [];
@@ -631,6 +630,10 @@ export function adaptiveViaduct(ctx: LevelCtx, z0: number, o: {
     if (gp && i < o.spans - 1) { gapZ.push({ gp, zTop: z, zBot: z - gp.len }); z -= gp.len; }
   }
   const zA = z0, zB = z;
+  let minWall = Infinity;
+  for (let zz = zA; zz >= zB; zz -= 16) minWall = Math.min(minWall, sp.wallX(zz));
+  const soft = o.bankSoft ?? 18;
+  const x = o.x ?? Math.min(sp.x(z0), minWall - (o.wallClear ?? 16) - 10);
   const yA = g.height(x, zA + 1), yB = g.height(x, zB - 1);
   const deckY = (zz: number) => yA + ((zz - zA) / (zB - zA)) * (yB - yA);
   const slope = (yB - yA) / (zA - zB); // dy per metre of -Z
@@ -641,9 +644,8 @@ export function adaptiveViaduct(ctx: LevelCtx, z0: number, o: {
   // the ravine: absolute floor `depth` below the deck, never deeper than the piers can reach
   const pierBury = o.pierBury ?? 3;
   const depth = Math.min(o.depth, 18 - pierBury - 1);
-  const soft = o.bankSoft ?? 18;
   const xa = x - o.halfW;
-  const xb = Math.min(x + o.halfW, WALL_X - (o.wallClear ?? 16) - soft);
+  const xb = Math.min(x + o.halfW, minWall - (o.wallClear ?? 16) - soft);
   const endSoft = 40;
   g.add(L.ravine(xa, xb, zA - 6 - endSoft, zB + 6 + endSoft, (zz) => deckY(zz) - depth, soft, endSoft, true));
   // berms along the floor for the line that stays low
@@ -679,15 +681,15 @@ export function adaptiveViaduct(ctx: LevelCtx, z0: number, o: {
  */
 export function rampartLeap(ctx: LevelCtx, z: number, o: { gap: number; name?: string; points?: number; clearTo?: number } ): ModuleSpan {
   const sp = ctx.spine;
-  const x = WALL_X + 3.6;
+  const x = sp.wallX(z) + 3.6;
   const slope = (sp.y(z - 18) - sp.y(z)) / 18;
   buildRamp(ctx.c, x, z, 0, { sx: 0.6, y: sp.y(z) + WALK_STONE - 0.02, slope, name: o.name ?? 'The Leap' });
   const zTop = z - 22, zBot = zTop - o.gap;
   const zm = (zTop + zBot) / 2;
   // the flight line along the battlements stands clear: no turret between the lip and the landing
   (ctx.wallClear ??= []).push([z - 6, o.clearTo !== undefined ? Math.min(zBot - 12, o.clearTo) : zBot - 12]);
-  ctx.c.updrafts.push({ x: WALL_X + 3, z: zm, r: 13, y0: sp.y(zm) - 10, y1: sp.y(zm) + WALKWAY_H + 40 });
-  ctx.c.gaps.push({ name: o.name ?? 'The Leap', x: WALL_X + 3, halfW: 8, zTop, zBot, points: o.points ?? 1000 });
+  ctx.c.updrafts.push({ x: sp.wallX(zm) + 3, z: zm, r: 13, y0: sp.y(zm) - 10, y1: sp.y(zm) + WALKWAY_H + 40 });
+  ctx.c.gaps.push({ name: o.name ?? 'The Leap', x: sp.wallX(zm) + 3, halfW: 8, zTop, zBot, points: o.points ?? 1000 });
   return { name: o.name ?? 'The Leap', z0: z, z1: zBot };
 }
 
@@ -705,7 +707,8 @@ export function ridgeCorridor(ctx: LevelCtx, z0: number, z1: number, o: { seed: 
   for (let k = Math.ceil(-z0 / pitch); -k * pitch > z1; k++) {
     const r = (n: number) => hash2(k, n, o.seed);
     const cz = -k * pitch + (r(1) - 0.5) * pitch * 0.6;
-    const cx = Math.min(-222, hx - 20 + (r(2) - 0.5) * 70);
+    const shift = ctx.spine.wallX(cz) - WALL_X;
+    const cx = Math.min(-222, hx - 20 + (r(2) - 0.5) * 70) + shift;
     ctx.ground.add(L.knoll(cx, cz, 55 + r(3) * 50, 70 + r(4) * 80, h0 + (h1 - h0) * r(5)));
   }
 }
@@ -722,7 +725,7 @@ export function fortressWall(ctx: LevelCtx, o: { rhythm?: (z: number) => number;
       bury: (z) => (clear(z) ? Infinity : sp.wallLift(z)),
     });
     // the sediment banked against the foot is ground: rideable, grassed, and seated on the meadow
-    ctx.ground.add(...bankStamps(pieces, ctx.ground.profile.height, ctx.ground.stamps));
+    ctx.ground.add(...bankStamps(pieces, ctx.ground.profile.height, ctx.ground.stamps, sp.wallX));
   }
 }
 

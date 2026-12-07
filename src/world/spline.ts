@@ -67,6 +67,8 @@ export interface WallRecipe {
    * bank right through the ends and their approaches (a provisional horizon head, endless).
    */
   growIn?: number;
+  /** Optional 2D horizontal canyon curve: wallX(z) = WALL_X + sum(amp * sin(2*pi*z/wavelength + phase)). */
+  curve?: MeanderWave | ReadonlyArray<MeanderWave>;
 }
 
 export interface CliffRecipe {
@@ -111,8 +113,10 @@ export interface Apex { z: number; side: number }
 
 export class TrackSpine {
   readonly recipe: TrackRecipe;
-  /** Retaining wall face; the sim and renderers hold it fixed. */
-  readonly wallX = WALL_X;
+  /** Harmonic terms driving the 2D horizontal canyon curve (empty on Descent). */
+  readonly wallCurveTerms: ReadonlyArray<{ amp: number; wavelength: number; phase: number }>;
+  private wallCurveEval: ((z: number) => number) | null = null;
+  private wallSlopeEval: ((z: number) => number) | null = null;
   private elev: (d: number) => number;
   private line: (z: number) => number;
   private sweep: ((z: number) => number) | null;
@@ -121,6 +125,25 @@ export class TrackSpine {
 
   constructor(recipe: TrackRecipe) {
     this.recipe = recipe;
+    const wc = recipe.wall.curve;
+    if (wc) {
+      const list = Array.isArray(wc) ? wc : [wc];
+      const terms = list.map((m) => ({ amp: m.amp, wavelength: m.wavelength, phase: m.phase ?? 0 }));
+      this.wallCurveTerms = terms;
+      const pre = terms.map((t) => ({ a: t.amp, k: (Math.PI * 2) / t.wavelength, ph: t.phase }));
+      this.wallCurveEval = (z) => {
+        let v = WALL_X;
+        for (let i = 0; i < pre.length; i++) v += pre[i].a * Math.sin(z * pre[i].k + pre[i].ph);
+        return v;
+      };
+      this.wallSlopeEval = (z) => {
+        let v = 0;
+        for (let i = 0; i < pre.length; i++) v += pre[i].a * pre[i].k * Math.cos(z * pre[i].k + pre[i].ph);
+        return v;
+      };
+    } else {
+      this.wallCurveTerms = [];
+    }
     const e = recipe.elevation;
     if (e.knots) {
       const f = monotoneCubic(e.knots.map((k) => k[0]), e.knots.map((k) => k[1]));
@@ -182,12 +205,21 @@ export class TrackSpine {
     return y;
   };
 
-  /** Centre of the riding line. */
+  /** World X of the retaining wall's meadow face at z (WALL_X when straight). */
+  wallX = (z: number): number => (this.wallCurveEval ? this.wallCurveEval(z) : WALL_X);
+  /** Horizontal slope d(wallX)/dz at z (0 when straight). */
+  wallSlope = (z: number): number => (this.wallSlopeEval ? this.wallSlopeEval(z) : 0);
+  /** Sim heading tangent to the wall running toward -Z (0 when straight). */
+  wallHeading = (z: number): number => (this.wallSlopeEval ? -Math.atan(this.wallSlopeEval(z)) : 0);
+
+  /** Centre of the riding line (shifts with wallX(z) when the canyon curves). */
   x = (z: number): number => {
+    const shift = this.wallX(z) - WALL_X;
     let x = this.line(z);
     for (let i = 0; i < this.weaves.length; i++) x += weaveAt(this.weaves[i], z);
     const [a, b] = this.recipe.line.clamp;
-    return x < a ? a : x > b ? b : x;
+    const clamped = x < a ? a : x > b ? b : x;
+    return clamped + shift;
   };
 
   /** dx per metre travelled down-course. */
@@ -270,7 +302,7 @@ export class TrackSpine {
   };
   cliffX(z: number) {
     const c = this.recipe.cliff;
-    let x = WALL_X + c.offset;
+    let x = this.wallX(z) + c.offset;
     if (this.sweep) x += this.sweep(z);
     if (c.wander) {
       const n = vnoise(z / c.wander.wavelength, 3.3, c.wander.seed) * 0.65 + vnoise(z / (c.wander.wavelength * 0.43), 9.1, c.wander.seed + 1) * 0.35;
@@ -314,9 +346,11 @@ export class TerrainProfile {
   /** Western rim and the ridge behind it: the left horizon in two rolling layers. */
   ridge(x: number, z: number): number {
     const R = this.spine.recipe.ridge;
+    const shift = this.spine.wallX(z) - WALL_X;
+    const rx = x - shift;
     let h: number;
     const layer = (L0: RidgeLayer, seed: number) => {
-      const t = (x - L0.x) / L0.half;
+      const t = (rx - L0.x) / L0.half;
       if (t >= 1.6 || t <= -2.2) return 0;
       // a long gentle face toward the meadow, a shorter fall behind (eased to exactly 0 at the toe)
       const k = (t > 0 ? Math.exp(-t * t * 1.5) : Math.exp(-t * t * 2.6)) * (1 - sstep(1.2, 1.6, t));
@@ -334,7 +368,8 @@ export class TerrainProfile {
 
   /** Terrace above the wall-walk, `grown` 0 = plain bench, 1 = the full emerald bank. */
   terrace(x: number, z: number, grown = 1) {
-    const d = x - WALL_X;
+    const wx = this.spine.wallX(z);
+    const d = x - wx;
     const e = d - WALKWAY_W;
     let full = 0;
     if (e > 0) {
@@ -342,7 +377,8 @@ export class TerrainProfile {
       const bank = (v: number) => TERRACE_SLOPE * (v - k * (1 - Math.exp(-v / k)));
       // past the cliff foot the ground levels into a gentle shoulder that is flat by the edge of
       // the height array, so far cliff pieces stand on the same ground the renderer draws
-      full = e <= TERRACE_RUN ? bank(e) : bank(TERRACE_RUN) + 0.14 * levelled(x, WALL_X + WALKWAY_W + TERRACE_RUN, 140, 212);
+      const rx = WALL_X + d;
+      full = e <= TERRACE_RUN ? bank(e) : bank(TERRACE_RUN) + 0.14 * levelled(rx, WALL_X + WALKWAY_W + TERRACE_RUN, 140, 212);
     }
     full += sstep(9, 16, d) * (fbm(x / 23, z / 23, 2, 7) - 0.5) * 1.8;
     return benchRise(d) + (full - benchRise(d)) * grown;
@@ -351,23 +387,27 @@ export class TerrainProfile {
   height = (x: number, z: number): number => {
     const sp = this.spine, r = sp.recipe;
     const by = sp.y(z);
-    if (x <= WALL_X) {
-      let h = by + (Math.max(x, -60) - WALL_X) * r.crossSlope + Math.min(0, x + 60) * r.valleyGrade;
-      const fade = sstep(WALL_X - 3, WALL_X - 14, x);
+    const wx = sp.wallX(z);
+    const rx = x - (wx - WALL_X);
+    if (x <= wx) {
+      let h = by + (Math.max(rx, -60) - WALL_X) * r.crossSlope + Math.min(0, rx + 60) * r.valleyGrade;
+      const fade = sstep(wx - 3, wx - 14, x);
       h += fade * ((fbm(x / 55, z / 55, 3, 1) - 0.5) * 2.2 + (vnoise(x / 16, z / 16, 2) - 0.5) * 0.5);
       h += this.ridge(x, z);
       const lift = sp.wallLift(z);
-      if (lift > 0.001) h += lift * (1 - sstep(0, r.wall.shoulder, WALL_X - x));
+      if (lift > 0.001) h += lift * (1 - sstep(0, r.wall.shoulder, wx - x));
       return h;
     }
     const inWall = sp.wallAt(z);
-    // inside the wall body: the step between meadow and walk (hidden in the masonry)
-    if (inWall && x <= WALL_X + 1) return by + sp.wallLift(z);
+    // inside the wall body: the step between meadow and walk (hidden inside the 5 m masonry).
+    // On a curved wall, recess the step to wx + 2.6 so diagonal heightfield triangles never poke through the face.
+    const stepX = sp.wallCurveTerms.length ? wx + 3.2 : wx + 1;
+    if (inWall && x <= stepX) return by + sp.wallLift(z);
     const k = sp.wallK(z);
     // the terrace floor sits WALK_RECESS below the walk's paving: nothing coplanar with the crest
     const target = by + TERRACE_FLOOR + this.terrace(x, z, sp.terraceGrown(z));
     if (k >= 1) return target;
-    const hill = by + (x - WALL_X) * HILL_SLOPE;
+    const hill = by + (x - wx) * HILL_SLOPE;
     return hill + (target - hill) * k;
   };
 }
@@ -399,10 +439,10 @@ export class TerrainComposer {
     let extra = 0;
     if (x > this.xMax) x = this.xMax;
     else if (x < this.xMin) { extra = (x - this.xMin) * 0.035; x = this.xMin; }
-    return applyStamps(this.stamps, x, z, this.profile.height(x, z)) + extra;
+    return applyStamps(this.stamps, x, z, this.profile.height(x, z), this.profile.spine.wallX) + extra;
   };
 
-  rasterise(r0: number, r1: number) { rasterise(this.hf, r0, r1, this.profile.height, this.stamps); }
+  rasterise(r0: number, r1: number) { rasterise(this.hf, r0, r1, this.profile.height, this.stamps, this.profile.spine.wallX); }
 
   /** Drop stamps wholly uphill of zCut (endless). */
   prune(zCut: number) { this.stamps = this.stamps.filter((s) => s.z1 < zCut); }
@@ -498,7 +538,7 @@ export function auditSeats(c: Course, height: (x: number, z: number) => number):
       let worst = Infinity;
       for (const q of [0.6, 1, 1.25]) for (let a = 0; a < 24; a++) {
         const x = p.x + Math.cos((a / 24) * Math.PI * 2) * r * q, z = p.z + Math.sin((a / 24) * Math.PI * 2) * r * q;
-        if (x > WALL_X + 0.5 && c.wallAt(z)) continue; // behind the face the terrace stands higher
+        if (x > c.wallX(z) + 0.5 && c.wallAt(z)) continue; // behind the face the terrace stands higher
         worst = Math.min(worst, height(x, z) - (p.y - f.reach));
       }
       note(p.asset, p.x, p.z, worst);
@@ -511,7 +551,7 @@ export function auditSeats(c: Course, height: (x: number, z: number) => number):
         for (let a = 0; a < 12; a++) worst = Math.min(worst, height(px + Math.cos(a) * 2.4 * p.sx, pz + Math.sin(a) * 2.4 * p.sx) - (p.y - 0.5));
         note('gate', px, pz, worst);
       }
-    } else if (p.asset === 'ramp' && p.x < WALL_X) {
+    } else if (p.asset === 'ramp' && p.x < c.wallX(p.z)) {
       // (a ramp on the wall-walk stands on the walk, not on the height array)
       rep.checked++;
       const co = Math.cos(p.rotY), si = Math.sin(p.rotY);

@@ -20,7 +20,7 @@ function meadowFloor(c: Course, x: number, z: number, r: number) {
   let m = Infinity;
   for (const q of [0.6, 1, 1.25]) for (let a = 0; a < 24; a++) {
     const px = x + Math.cos((a / 24) * Math.PI * 2) * r * q, pz = z + Math.sin((a / 24) * Math.PI * 2) * r * q;
-    if (px > WALL_X + 0.5 && c.wallAt(pz)) continue;
+    if (px > c.wallX(pz) + 0.5 && c.wallAt(pz)) continue;
     m = Math.min(m, H(c, px, pz));
   }
   return m;
@@ -111,62 +111,75 @@ export function buildWall(c: Course, zTop: number, zBot: number, opts: {
   let lastBay = -1, largeCount = 0;
   c.walls.push({ zTop, zBot: zTop - bays * 24 });
   const turretZ: { z: number; r: number }[] = [];
+  const wx = c.wallX;
   if (opts.returnWall) {
     // The hill uphill of the wall climbs to the terrace's height over RETURN_LEN metres from the
     // wall line (see wallApproach), so the bay only has to turn the corner: it runs back from the
     // corner turret and dies into the embankment. It stops a metre short of the main wall's face
     // and stands a hand in front of its end, so no two faces are coplanar.
     const y = base(zTop) - 0.2;
-    place(c, 'wallB', WALL_X + 1 + RETURN_LEN, y, zTop + 0.15, { rotY: Math.PI / 2, sz: RETURN_LEN / 24, alabaster: !!opts.alabaster });
-    const cx = WALL_X + 1 + RETURN_LEN / 2;
+    const wxTop = wx(zTop);
+    place(c, 'wallB', wxTop + 1 + RETURN_LEN, y, zTop + 0.15, { rotY: Math.PI / 2, sz: RETURN_LEN / 24, alabaster: !!opts.alabaster });
+    const cx = wxTop + 1 + RETURN_LEN / 2;
     collider(c, { kind: 'box', x: cx, z: zTop - 2.85, halfX: RETURN_LEN / 2, halfZ: 3.1, y0: y - 2, y1: y + MERLON_H, thread: false, name: 'wall' });
     c.casters.push(boxCaster(cx, zTop - 2.85, RETURN_LEN / 2, 3, 0, y - 2, y + MERLON_H - 1));
   }
   for (let i = 0; i < bays; i++) {
     const z0 = zTop - i * 24, z1 = z0 - 24;
+    const x0 = wx(z0), x1 = wx(z1);
     const y0 = base(z0), y1 = base(z1);
-    const shear = (y1 - y0) / 24; // dy per metre of local -Z
+    const dx = x1 - x0, dz = z1 - z0;
+    const segLen = Math.hypot(dx, dz);
+    const rotY = Math.abs(dx) < 1e-6 ? 0 : Math.atan2(-dx, -dz);
+    const co = Math.cos(rotY), si = Math.sin(rotY);
+    const shear = (y1 - y0) / segLen; // dy per metre of local -Z
     // three authored bays, shuffled by world position and never the same one twice running
     let pick = Math.floor(hash2(Math.round(z0 / 24), 11, 5) * 3);
     if (pick === lastBay) pick = (pick + 1 + Math.floor(hash2(Math.round(z0 / 24), 29, 5) * 2)) % 3;
     // no culvert behind a bastion: the drain bay gives way to whichever plain bay did not run last
     if (pick === 2 && c.culvertFree.some(([a, b]) => z1 < a && z0 > b)) pick = lastBay === 0 ? 1 : 0;
     lastBay = pick;
-    pieces.push(place(c, BAYS[pick], WALL_X, y0, z0, { shear, alabaster: !!opts.alabaster }));
+    pieces.push(place(c, BAYS[pick], x0, y0, z0, { rotY, sz: segLen / 24, shear, alabaster: !!opts.alabaster }));
     const every = Math.max(2, Math.round(opts.rhythm ? opts.rhythm(z0) : opts.turretEvery ?? 7));
     const smallAt = every % 2 ? Math.floor(every / 2) + 1 : every / 2;
     const stride = Math.max(1, Math.round(opts.watch ? opts.watch(z0) : 1));
     const joint = Math.round(-z0 / 24);
     for (let q = 0; q < 4; q++) {
-      const za = z0 - q * 6, zb = za - 6;
+      const t0 = q / 4, t1 = (q + 1) / 4, tm = (t0 + t1) * 0.5;
+      const za = z0 + dz * t0, zb = z0 + dz * t1, zm = z0 + dz * tm;
+      const xm = x0 + dx * tm + co * (WALL_THICK / 2);
+      const zmc = zm - si * (WALL_THICK / 2);
       const top = Math.max(base(za), base(zb)) + MERLON_H;
-      c.casters.push(boxCaster(WALL_X + WALL_THICK / 2, (za + zb) / 2, WALL_THICK / 2, 3.05, 0, Math.min(base(za), base(zb)) - 2, top));
+      c.casters.push(boxCaster(xm, zmc, WALL_THICK / 2, segLen / 8 + 0.05, rotY, Math.min(base(za), base(zb)) - 2, top));
     }
     const last = i === bays - 1 && opts.endCap !== false && !buried(z1);
     if (buried(z0) && !last) continue;
     if (i % every === 0 || last) {
       // a large machicolated turret: no two the same girth or height
       const zt = last && i % every !== 0 ? z1 : z0;
+      const xtBase = wx(zt);
+      const ws = c.wallSlope(zt);
+      const tRot = ws === 0 ? 0 : Math.atan2(ws, 1);
+      const tCo = Math.cos(tRot), tSi = Math.sin(tRot);
+      const tx = xtBase - tCo * 1.0, tz = zt + tSi * 1.0;
       const girth = 1.12 + hash2(Math.round(-zt), 3, 41) * 0.12, tall = 1.1 + hash2(Math.round(-zt), 7, 41) * 0.12;
       // seated on the meadow it stands in: on a steep chute the downhill side of its footing falls
       // away faster than the wall's base line, so the drum settles until its splayed foot (reaching
       // TURRET_REACH below its origin) meets the lowest ground round it
-      const yb = Math.min(base(zt) - 0.2, meadowFloor(c, WALL_X - 1.0, zt, 6.2 * girth) + TURRET_REACH);
-      pieces.push(place(c, largeCount++ % 2 ? 'turretLB' : 'turretL', WALL_X - 1.0, yb, zt, { rotY: rnd() * Math.PI * 2, sx: girth, sz: girth, sy: tall, alabaster: !!opts.alabaster }));
-      collider(c, { kind: 'cyl', x: WALL_X - 1.0, z: zt, r: 4.5 * girth, y0: yb - 2, y1: yb + 18 * tall, thread: true, name: 'turret' });
-      c.casters.push(cylCaster(WALL_X - 1.0, zt, 4.5 * girth, yb - 2, yb + 18 * tall));
+      const yb = Math.min(base(zt) - 0.2, meadowFloor(c, tx, tz, 6.2 * girth) + TURRET_REACH);
+      pieces.push(place(c, largeCount++ % 2 ? 'turretLB' : 'turretL', tx, yb, tz, { rotY: rnd() * Math.PI * 2, sx: girth, sz: girth, sy: tall, alabaster: !!opts.alabaster }));
+      collider(c, { kind: 'cyl', x: tx, z: tz, r: 4.5 * girth, y0: yb - 2, y1: yb + 18 * tall, thread: true, name: 'turret' });
+      c.casters.push(cylCaster(tx, tz, 4.5 * girth, yb - 2, yb + 18 * tall));
       turretZ.push({ z: zt, r: 5.2 * girth });
     } else if (joint % stride === 0) {
-      // A slim watch turret engaged in the wall, its crown level with the merlons. It stands only
-      // WATCH_OUT proud of the face, so the merlon rail runs on over its crown and a wall-ride
-      // swells out round it (sim/step) instead of ending: the rampart reads as large, small,
-      // small, small, large without costing the wall line its length. The middle one is stouter.
+      // A slim watch turret engaged in the wall, its crown level with the merlons.
       const yb = base(z0) - 0.2;
       const s = (i % every === smallAt ? 0.84 : 0.6) + hash2(joint, 5, 43) * 0.1;
-      const r = 2.4 * s, cx = WALL_X + r - WATCH_OUT;
-      pieces.push(place(c, 'turretS', cx, yb, z0, { rotY: rnd() * Math.PI * 2, sx: s, sz: s, alabaster: !!opts.alabaster }));
-      collider(c, { kind: 'cyl', x: cx, z: z0, r, y0: yb - 2, y1: yb + 14, thread: false, name: 'watch' });
-      c.casters.push(cylCaster(cx, z0, r, yb - 2, yb + 14));
+      const r = 2.4 * s, off = r - WATCH_OUT;
+      const cx = x0 + co * off, cz = z0 - si * off;
+      pieces.push(place(c, 'turretS', cx, yb, cz, { rotY: rnd() * Math.PI * 2, sx: s, sz: s, alabaster: !!opts.alabaster }));
+      collider(c, { kind: 'cyl', x: cx, z: cz, r, y0: yb - 2, y1: yb + 14, thread: false, name: 'watch' });
+      c.casters.push(cylCaster(cx, cz, r, yb - 2, yb + 14));
     }
   }
   // Merlon-line rails broken at turrets.
@@ -184,7 +197,9 @@ export function buildWall(c: Course, zTop: number, zBot: number, opts: {
     const n = Math.max(2, Math.ceil((a - b) / 6) + 1);
     for (let k = 0; k < n; k++) {
       const z = a + ((b - a) * k) / (n - 1);
-      pts.push(WALL_X + 0.55, base(z) + MERLON_H, z);
+      const ws = c.wallSlope(z);
+      const inv = ws === 0 ? 1 : 1 / Math.hypot(1, ws);
+      pts.push(wx(z) + 0.55 * inv, base(z) + MERLON_H, z - 0.55 * ws * inv);
     }
     c.rails.push(makeRail(c.rails.length, 'Rampart', pts, true));
   }
