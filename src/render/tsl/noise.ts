@@ -71,7 +71,8 @@ export const cell2 = Fn(([p]: [N]) => {
     const d: N = dot(r, r);
     const nearer = d.lessThan(d1);
     d2.assign(nearer.select(d1, min(d2, d)));
-    id.assign(nearer.select(hash21(i.add(g)), id));
+    // o.x IS hash21(i + g) (identical dot + sin + fract) — avoids 9 extra sin() ops per cell2 call
+    id.assign(nearer.select(o.x, id));
     d1.assign(min(d1, d));
   }
   return vec3(sqrt(d1), sqrt(d2).sub(sqrt(d1)), id);

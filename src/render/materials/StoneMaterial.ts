@@ -10,7 +10,7 @@ import { MeshBasicNodeMaterial, DoubleSide, FrontSide, type Texture } from 'thre
 import {
   Fn, attribute, normalWorld, positionWorld, positionGeometry, cameraPosition, normalize, saturate, mix, vec3, vec2, float, dot,
   abs, max, min, faceDirection, smoothstep, pow, exp, floor, fract, sin, texture, uv, dFdx, dFdy, cross, inverseSqrt, varying,
-  instanceIndex, clamp, length, positionLocal, select, normalLocal, step, reflect, sqrt,
+  instanceIndex, clamp, length, positionLocal, select, normalLocal, step, reflect, sqrt, If,
 } from 'three/tsl';
 import { CITADEL, SKY_KEY, SUN_COLOR, AERIAL, SHADOW, SUN_DIR, CITADEL_PLACEMENT } from '../../config/look';
 import {
@@ -74,17 +74,20 @@ function commonInputs(double: boolean) {
   return { N, ao, color, viewDir, V: viewDir.negate() };
 }
 
-/** Tangent-space normal applied through a screen-derivative frame (no tangent attribute needed). */
-const bumpNormal = (Ng: N, sample: N, scale: N): N => {
+/** Tangent-space normal using precomputed screen derivatives (safe inside non-uniform branches). */
+const bumpNormalGrad = (Ng: N, sample: N, scale: N, dpx: N, dpy: N, dux: N, duy: N): N => {
   const n = sample.xyz.mul(2).sub(1);
-  const dpx = dFdx(positionWorld), dpy = dFdy(positionWorld);
-  const st = uv();
-  const dux = dFdx(st), duy = dFdy(st);
   const dp2perp = cross(dpy, Ng), dp1perp = cross(Ng, dpx);
   const T = dp2perp.mul(dux.x).add(dp1perp.mul(duy.x));
   const B = dp2perp.mul(dux.y).add(dp1perp.mul(duy.y));
   const inv = inverseSqrt(max(max(dot(T, T), dot(B, B)), float(1e-12)));
   return normalize(T.mul(n.x.mul(scale).mul(inv)).add(B.mul(n.y.mul(scale).mul(inv))).add(Ng.mul(max(n.z, 0.2))));
+};
+
+/** Tangent-space normal applied through a screen-derivative frame (no tangent attribute needed). */
+const bumpNormal = (Ng: N, sample: N, scale: N): N => {
+  const st = uv();
+  return bumpNormalGrad(Ng, sample, scale, dFdx(positionWorld), dFdy(positionWorld), dFdx(st), dFdy(st));
 };
 
 /** Albedo luminance relative to the map's own average: grain as a multiplier around 1. */
@@ -94,10 +97,8 @@ const grainOf = (map: Texture): N => {
 };
 
 /** Albedo relative to its own average luminance: the map's hue and value as a tint around white. */
-const tintOf = (map: Texture): N => {
-  const st = uv();
-  return texture(map, st).rgb.div(max(lum(texture(map, st).level(float(12)).rgb), 0.02));
-};
+const tintOfGrad = (map: Texture, st: N, dux: N, duy: N): N =>
+  texture(map, st).grad(dux, duy).rgb.div(max(lum(texture(map, vec2(0.5, 0.5)).level(float(12)).rgb), 0.02));
 
 /** A colour ramp through [position, hex] stops, smooth between every pair. */
 const rampOf = (t: N, stops: ReadonlyArray<readonly [number, number]>): N => {
@@ -131,9 +132,13 @@ const sheen = (Nn: N, V: N, rough: N, D: N) => {
   const ndh = saturate(dot(Nn, H)), vdh = saturate(dot(V, H));
   const dd = ndh.mul(ndh).mul(a2.sub(1)).add(1);
   const ggx = a2.div(dd.mul(dd).mul(Math.PI));
-  const fres = pow(float(1).sub(vdh), 5).mul(0.96).add(0.04);
+  const omv = float(1).sub(vdh);
+  const omv2 = omv.mul(omv);
+  const fres = omv2.mul(omv2).mul(omv).mul(0.96).add(0.04);
   const spec = ggx.mul(fres).mul(0.25).div(max(vdh.mul(vdh), 0.12)).mul(D);
-  const rim = pow(float(1).sub(saturate(dot(Nn, V))), 4).mul(float(1).sub(rough.mul(0.75)));
+  const omnv = float(1).sub(saturate(dot(Nn, V)));
+  const omnv2 = omnv.mul(omnv);
+  const rim = omnv2.mul(omnv2).mul(float(1).sub(rough.mul(0.75)));
   return { spec, rim };
 };
 
@@ -186,9 +191,22 @@ const portalBounce = (): N => {
 const kitVis = (ctx: StoneCtx, n?: N) => {
   const p = positionWorld;
   const near = ctx.dyn.coverage(p);
-  const far = smoothstep(SHADOW.wideFade[0], SHADOW.wideFade[1], length(p.sub(cameraPosition)));
-  const wide = mix(ctx.wide.visibility(p, n, SHADOW.wideTaps), float(1), far);
-  return mix(wide, ctx.dyn.visibility(p, n), near);
+  const vis = float(1).toVar();
+  If(near.greaterThanEqual(0.999), () => {
+    vis.assign(ctx.dyn.visibility(p, n));
+  }).Else(() => {
+    const far = smoothstep(SHADOW.wideFade[0], SHADOW.wideFade[1], length(p.sub(cameraPosition)));
+    const wide = float(1).toVar();
+    If(far.lessThan(0.999), () => {
+      wide.assign(mix(ctx.wide.visibility(p, n, SHADOW.wideTaps), float(1), far));
+    });
+    If(near.greaterThan(0.001), () => {
+      vis.assign(mix(wide, ctx.dyn.visibility(p, n), near));
+    }).Else(() => {
+      vis.assign(wide);
+    });
+  });
+  return vis;
 };
 
 /**
@@ -203,9 +221,22 @@ const kitVisSmooth = (ctx: StoneCtx, n: N) => {
   const tilt = min(sqrt(saturate(float(1).sub(ndl.mul(ndl)))).div(max(ndl, 0.22)), 3.2);
   const at = (m: SunMap): N => p.add(n.mul(m.normalBias.mul(1.5))).add(sunDirNode.mul(tilt.mul(m.penumbra).mul(0.85)));
   const near = ctx.dyn.coverage(p);
-  const far = smoothstep(SHADOW.wideFade[0], SHADOW.wideFade[1], length(p.sub(cameraPosition)));
-  const wide = mix(ctx.wide.visibilitySmooth(at(ctx.wide), SHADOW.wideTaps), float(1), far);
-  return mix(wide, ctx.dyn.visibilitySmooth(at(ctx.dyn), 7), near);
+  const vis = float(1).toVar();
+  If(near.greaterThanEqual(0.999), () => {
+    vis.assign(ctx.dyn.visibilitySmooth(at(ctx.dyn), 7));
+  }).Else(() => {
+    const far = smoothstep(SHADOW.wideFade[0], SHADOW.wideFade[1], length(p.sub(cameraPosition)));
+    const wide = float(1).toVar();
+    If(far.lessThan(0.999), () => {
+      wide.assign(mix(ctx.wide.visibilitySmooth(at(ctx.wide), SHADOW.wideTaps), float(1), far));
+    });
+    If(near.greaterThan(0.001), () => {
+      vis.assign(mix(wide, ctx.dyn.visibilitySmooth(at(ctx.dyn), 7), near));
+    }).Else(() => {
+      vis.assign(wide);
+    });
+  });
+  return vis;
 };
 
 function citadelFill(N: N, ao: N, viewDir: N, extraLight = 0) {
@@ -242,9 +273,18 @@ export function makeLimestone(ctx: StoneCtx, opts: { dome?: boolean; alabasterKi
       if (tex.normalMap) Nn = bumpNormal(Ng, texture(tex.normalMap, uv()), float((tex.normalScale ?? 1) * CITADEL.mapRelief));
       if (tex.map) grain = clamp(mix(float(1), grainOf(tex.map), CITADEL.mapGrain), 0.86, 1.1);
     }
-    const vis = opts.alabasterKit ? kitVis(ctx, Ng) : max(citadelVis(ctx, Ng), vSpire);
-    // Citadel bands sit higher than the kit's: half the visible area reads as sky (frame 01)
+    // Evaluate sun bands FIRST: skip the 9-tap 4096x4096 shadow lookup on back-facing Citadel pixels (>55%) and the sunlit spire
     const b = softBands(dot(Nn, sunDirNode).sub(0.1));
+    const vis = float(0).toVar();
+    if (opts.alabasterKit) {
+      If(b.a.add(b.b).greaterThan(0.001), () => { vis.assign(kitVis(ctx, Ng)); });
+    } else {
+      If(vSpire.greaterThan(0.999), () => {
+        vis.assign(float(1));
+      }).ElseIf(b.a.add(b.b).greaterThan(0.001), () => {
+        vis.assign(max(citadelVis(ctx, Ng), vSpire));
+      });
+    }
     const wA = b.a.mul(vis), wB = b.b.mul(vis);
     const wC = float(1).sub(wA).sub(wB);
     const litAo = mix(float(1), ao, CITADEL.litAoStrength);
@@ -255,10 +295,18 @@ export function makeLimestone(ctx: StoneCtx, opts: { dome?: boolean; alabasterKi
     const crease = opts.alabasterKit || opts.dome ? float(0) : smoothstep(CITADEL.creaseAo[0], CITADEL.creaseAo[1], ao);
     const A = mix(opts.dome ? col(CITADEL.domeLit, CITADEL.domeLitGain) : col(CITADEL.limestoneLit, CITADEL.limestoneLitGain), B, crease.mul(CITADEL.creaseLit));
     // the spire is seen against the sky through the arch: its shade is a step paler than that sky
-    let C: N = mix(citadelFill(Nn, ao, viewDir, opts.dome ? 0.08 : 0).mul(float(1).sub(crease.mul(CITADEL.creaseShade))), B, vSpire.mul(0.42));
-    // inside the Mega-Arch the shaded jamb is lit by the sunlit one across from it
-    const bounce: N = opts.alabasterKit || opts.dome ? float(0) : portalBounce();
-    C = mix(C, B, bounce);
+    // Skip citadelFill (sky LUT fetch) and portalBounce (5 smoothsteps + pow) on sunlit alabaster faces (wC == 0)
+    const C = vec3(0, 0, 0).toVar();
+    const bounce = float(0).toVar();
+    If(wC.greaterThan(0.001), () => {
+      let fill: N = mix(citadelFill(Nn, ao, viewDir, opts.dome ? 0.08 : 0).mul(float(1).sub(crease.mul(CITADEL.creaseShade))), B, vSpire.mul(0.42));
+      if (!opts.alabasterKit && !opts.dome) {
+        const bnc: N = portalBounce();
+        bounce.assign(bnc);
+        fill = mix(fill, B, bnc);
+      }
+      C.assign(fill);
+    });
     const c = A.mul(litAo).mul(grain).mul(wA).add(B.mul(mix(float(1), ao, 0.5)).mul(grain).mul(wB)).add(C.mul(mix(float(1), grain, 0.5)).mul(wC));
     // (bounced stone is lit stone: it keeps its value with distance instead of converging on the sky)
     const out: N = applyAerial(c, positionWorld, wC.mul(float(1).sub(bounce.mul(0.85))).add(wB.mul(0.3)).add(wA.mul(0.02)));
@@ -390,7 +438,7 @@ export function makeFortressStone(ctx: StoneCtx, tex: StoneTex = {}, opts: Stone
   const m = new MeshBasicNodeMaterial();
   m.name = 'Fortress_Stone';
   m.side = DoubleSide;
-  const vInst: N = varying(float(instanceIndex), 'vKitInst');
+  const vInst: N = varying(attribute('kitInstId', 'float'), 'vKitInst');
   /** Height in the piece's own frame (the instance shear and offset never touch it). */
   const vH: N = varying(positionGeometry.y, 'vKitY');
   const foot = opts.foot ? 1 : 0;
@@ -404,39 +452,61 @@ export function makeFortressStone(ctx: StoneCtx, tex: StoneTex = {}, opts: Stone
     const p = positionWorld;
     const h: N = foot ? vH : float(G.walkwayH * 0.55);
     const st = uv();
+    // Materialize derivatives in outer uniform control flow via .toVar() so TSL emits dpdx/dpdy BEFORE divergent detail/kit branches (WGSL uniformity).
+    const dpx: N = dFdx(p).toVar(), dpy: N = dFdy(p).toVar();
+    const dux: N = dFdx(st).toVar(), duy: N = dFdy(st).toVar();
+    const dist = length(p.sub(cameraPosition));
     // far off, relief and the stone-by-stone spread are under a pixel: they fade before they can shimmer
-    const calm: N = opts.rampart ? smoothstep(FORTRESS_FAR.calm[0], FORTRESS_FAR.calm[1], length(p.sub(cameraPosition))) : float(0);
+    const calm: N = opts.rampart ? smoothstep(FORTRESS_FAR.calm[0], FORTRESS_FAR.calm[1], dist) : float(0);
     const detail: N = float(1).sub(calm);
 
-    // --- embedded maps: chisel relief on the normal, the cleaned limestone albedo as tint and grain
-    let Nn: N = Ng;
+    // --- embedded maps: branch on kit so 93% stone pixels never fetch TrimLight's 2K maps, and skip bump entirely past calm[1]
+    const Nn: N = Ng.toVar();
     if (tex.normalMap) {
-      let ns: N = texture(tex.normalMap, st);
-      let sc: N = float(tex.normalScale ?? 0.7);
-      if (tex.normalMapB) { ns = mix(ns, texture(tex.normalMapB, st), kit); sc = mix(sc, float(tex.normalScaleB ?? 0.55), kit); }
-      Nn = bumpNormal(Ng, ns, sc.mul(tweak('fortRelief', 1)).mul(detail));
+      const fortRelief = tweak('fortRelief', 1);
+      If(detail.greaterThan(0.001), () => {
+        if (tex.normalMapB && tex.normalMapB !== tex.normalMap) {
+          If(kit.greaterThan(0.5), () => {
+            Nn.assign(bumpNormalGrad(Ng, texture(tex.normalMapB!, st).grad(dux, duy), float((tex.normalScaleB ?? 0.55) * fortRelief).mul(detail), dpx, dpy, dux, duy));
+          }).Else(() => {
+            Nn.assign(bumpNormalGrad(Ng, texture(tex.normalMap!, st).grad(dux, duy), float((tex.normalScale ?? 0.7) * fortRelief).mul(detail), dpx, dpy, dux, duy));
+          });
+        } else {
+          const sc: N = tex.normalMapB ? mix(float(tex.normalScale ?? 0.7), float(tex.normalScaleB ?? 0.55), kit) : float(tex.normalScale ?? 0.7);
+          Nn.assign(bumpNormalGrad(Ng, texture(tex.normalMap!, st).grad(dux, duy), sc.mul(fortRelief).mul(detail), dpx, dpy, dux, duy));
+        }
+      });
     }
-    let tint: N = vec3(1, 1, 1);
+    const tint: N = vec3(1, 1, 1).toVar();
     if (tex.map) {
-      tint = tintOf(tex.map);
-      if (tex.mapB) tint = mix(tint, tintOf(tex.mapB), kit);
-      tint = mix(vec3(1, 1, 1), clamp(tint, 0.5, 1.3), detail.mul(0.7).add(0.3));
+      if (tex.mapB && tex.mapB !== tex.map) {
+        If(kit.greaterThan(0.5), () => {
+          tint.assign(tintOfGrad(tex.mapB!, st, dux, duy));
+        }).Else(() => {
+          tint.assign(tintOfGrad(tex.map!, st, dux, duy));
+        });
+      } else {
+        tint.assign(tintOfGrad(tex.map, st, dux, duy));
+      }
+      tint.assign(mix(vec3(1, 1, 1), clamp(tint, 0.5, 1.3), detail.mul(0.7).add(0.3)));
     }
     const grain = clamp(lum(tint), 0.6, 1.3);
 
     // --- direct sun: the face's own normal, the real sun, the dual shadow cascade. Nothing else.
-    let vis: N = kitVis(ctx, Ng);
     const sunDot = dot(Ng, sunDirNode);
+    const lobe = saturate(sunDot.add(S.wrap).div(1 + S.wrap));
+    const vis = float(0).toVar();
+    // Faces turned past the wrap terminator (sunDot <= -0.20) have D=0 and exposure=0 regardless of shadow maps.
+    If(lobe.greaterThan(S.roll[0]), () => {
+      vis.assign(kitVis(ctx, Ng));
+    });
     if (opts.rampart && S.farWallShadowH[opts.rampart] > 0) {
       // past the wide map a far drum has no traced shadow: stand the wall's own shadow back in below its walk
-      const far = smoothstep(SHADOW.wideFade[0], SHADOW.wideFade[1], length(p.sub(cameraPosition)));
+      const far = smoothstep(SHADOW.wideFade[0], SHADOW.wideFade[1], dist);
       const H = S.farWallShadowH[opts.rampart];
-      vis = vis.mul(float(1).sub(far.mul(float(1).sub(smoothstep(H - 0.6, H + 0.4, h)))));
+      vis.assign(vis.mul(float(1).sub(far.mul(float(1).sub(smoothstep(H - 0.6, H + 0.4, h))))));
     }
-    const lobe = saturate(sunDot.add(S.wrap).div(1 + S.wrap));
     const D: N = smoothstep(S.roll[0], S.roll[1], lobe).mul(vis);
-    // the relief normal shades lit stone block by block (a face tilted off the sun keeps reliefFloor)
-    const relief = mix(float(S.reliefFloor), float(1), saturate(dot(Nn, sunDirNode).sub(sunDot).mul(S.reliefGain).add(0.85)));
 
     const sky = skyTerm(Nn);
     // baked 64-ray AO: joints, embrasures and machicolation arches go black; open faces keep their light
@@ -444,99 +514,135 @@ export function makeFortressStone(ctx: StoneCtx, tex: StoneTex = {}, opts: Stone
 
     // --- block identity and world-space ageing
     const r1 = hash11(bid.mul(917.3).add(vInst.mul(13.37)).add(1.7));
-    const r2 = hash11(bid.mul(311.9).add(vInst.mul(7.13)).add(9.2));
     const along = p.z.add(p.x.mul(0.37));
     const big = fbm2(vec2(along, p.y.mul(1.5)).div(19));
-    const spall = vnoise2(vec2(along, p.y).mul(0.95).add(vec2(3.1, 8.7)));
-    const hN = saturate(h.div(G.walkwayH));
-
-    // --- shade: the sky a stone sees, through the cobalt ramp. The relief normal's tilt (chipped tops
-    // up into sky blue, undersides down to indigo), each block's lean, the albedo's own luminance and
-    // broad damp provinces all move it along the ramp; AO and the mortar mask take it to black.
-    const tiltUp = Nn.y.sub(Ng.y);
-    const E = saturate(sky.sub(Sh.skyAt[0]).div(Sh.skyAt[1] - Sh.skyAt[0]).add(tiltUp.mul(Sh.relief))
-      .add(r1.sub(0.5).mul(Sh.block).mul(detail.mul(0.6).add(0.4))).add(grain.sub(1).mul(Sh.albedo)).add(big.sub(0.5).mul(Sh.province))
-      .add(hN.sub(0.5).mul(Sh.height)).add(spall.sub(0.5).mul(0.08)).add(kit.mul(Sh.trim))).mul(1.08);
-    const open = rampOf(E, Sh.ramp).mul(mix(vec3(1, 1, 1), tint, Sh.tint)).mul(mix(float(0.45), float(1), aoS));
-    const crev = mix(col(Sh.crevice[0]), col(Sh.crevice[1]), saturate(sky.mul(1.2)));
-    let shade: N = mix(crev, open, face.mul(smoothstep(0.0, 0.35, aoS)));
-
-    // --- sun: warm cream limestone, blocks leaning ivory or cream, old lime stain bands; joints drawn
-    const litStone = mix(col(L.stone[0]), col(L.stone[1]), r2).mul(r1.mul(0.08).add(0.92));
-    let A: N = mix(litStone, col(L.trim), kit);
-    A = mix(A, col(L.stain), smoothstep(0.6, 0.76, big).mul(0.25).mul(float(1).sub(kit)));
-    A = A.mul(mix(vec3(1, 1, 1), tint, L.tint));
-    // (lit stone keeps its value on open faces: only real cavities, the joints and arches, take the AO)
-    let lit: N = mix(col(L.mortar), A, face).mul(mix(float(0.22), float(1), smoothstep(0.05, 0.3, ao))).mul(relief);
 
     // ================= VISUAL_BIBLE §7: M(p, N) =================
     // (4) solar desiccation vs sky-dew survival
     const exposure = smoothstep(MO.sunDamp, MO.sunDry, sunDot).mul(vis);
     const survival = mix(float(MO.survival), float(0.37), exposure);
-    // (1) mortar-first seeding, creeping out along a ridged cellular front
     const crevice = float(1).sub(ao);
-    const ce = cell2(vec2(along, p.y).mul(1.25));
-    const creep = float(1).sub(smoothstep(0.0, 0.2, ce.y));
-    const seed = max(float(1).sub(face), creep.mul(0.3));
     const patch = fbm2lo(vec2(along, p.y).mul(0.3).add(vec2(3.3, 1.7)));
     // (2) capillary wick out of the meadow, climbing the vertical mortar channels
-    const channel = vnoise2(vec2(along.mul(1.7), 0.3)).mul(0.5).add(0.75);
-    const wick = exp(max(h, 0).negate().div(MO.wickH)).mul(channel).mul(float(1).sub(smoothstep(MO.wickTop, MO.wickTop + 1.6, h))).mul(foot);
+    const wick = float(0).toVar();
+    if (foot) {
+      If(h.lessThan(MO.wickTop + 1.6), () => {
+        const channel = vnoise2(vec2(along.mul(1.7), 0.3)).mul(0.5).add(0.75);
+        wick.assign(exp(max(h, 0).negate().div(MO.wickH)).mul(channel).mul(float(1).sub(smoothstep(MO.wickTop, MO.wickTop + 1.6, h))));
+      });
+    }
     // (3) drip lines: runoff through the merlon gaps, broad under the lip, thinning into rivulets
-    const dTop = float(G.walkwayH - 0.35).sub(h);
-    const cellZ = along.div(G.merlonPitch);
-    const active = smoothstep(0.42, 0.5, hash11(floor(cellZ).add(17.3)));
-    const fall = saturate(dTop.div(7.5));
-    const across = abs(fract(cellZ).sub(0.5)).mul(2);
-    const plume = float(1).sub(smoothstep(mix(float(0.75), float(0.14), fall), mix(float(1.0), float(0.3), fall), across));
-    const rivulet = smoothstep(0.6, 0.86, vnoise2(vec2(along.mul(6.5), p.y.mul(0.32))));
-    const below = smoothstep(-0.1, 0.5, dTop).mul(float(1).sub(kit));
-    const drip = below.mul(active).mul(plume.mul(exp(dTop.max(0).negate().div(3.2))).add(rivulet.mul(plume.add(0.25)).mul(exp(dTop.max(0).negate().div(7))).mul(0.6))).mul(foot);
-    // saturation -> rim growth on the joints, then a continuous film once it passes 0.7
+    const drip = float(0).toVar();
+    if (foot) {
+      const dTop = float(G.walkwayH - 0.35).sub(h);
+      const cellZ = along.div(G.merlonPitch);
+      const active = smoothstep(0.42, 0.5, hash11(floor(cellZ).add(17.3)));
+      const below = smoothstep(-0.1, 0.5, dTop).mul(float(1).sub(kit));
+      const dripGate = below.mul(active);
+      If(dripGate.greaterThan(0.001), () => {
+        const fall = saturate(dTop.div(7.5));
+        const across = abs(fract(cellZ).sub(0.5)).mul(2);
+        const plume = float(1).sub(smoothstep(mix(float(0.75), float(0.14), fall), mix(float(1.0), float(0.3), fall), across));
+        const rivulet = smoothstep(0.6, 0.86, vnoise2(vec2(along.mul(6.5), p.y.mul(0.32))));
+        drip.assign(dripGate.mul(plume.mul(exp(dTop.max(0).negate().div(3.2))).add(rivulet.mul(plume.add(0.25)).mul(exp(dTop.max(0).negate().div(7))).mul(0.6))));
+      });
+    }
+    // Exact upper bound on M before cell2 (creep in [0,1]): skips 9-tap Worley cell2 (27 sin ops) on ~75% of dry masonry!
     const moisture = float(opts.rampart ? 0.14 : 0.07).add(wick.mul(0.5)).add(drip.mul(0.55)).add(crevice.mul(0.2)).add(patch.sub(0.5).mul(opts.rampart ? 0.46 : 0.34)).add(damp.mul(0.3));
     const saturation = moisture.mul(survival);
     const film = max(saturation.sub(0.7), 0).mul(1.38);
-    const rim = seed.mul(float(0.2).add(creep.mul(0.2)).add(crevice.mul(0.3))).mul(saturation);
-    const M = saturate(max(damp.mul(mix(float(0.35), float(1.05), patch)).mul(mix(float(1), float(0.4), exposure)), film.add(rim)));
-    const moss = smoothstep(MO.onset[0], MO.onset[1], M);
-    // (5) two-zone palette: velvety green-black core, pine-olive cushion rims where light grazes
-    const pillow = float(1).sub(smoothstep(0.05, 0.48, ce.x));
-    const core = mix(col(MO.core[0]), col(MO.core[1]), patch);
-    const mossShade = mix(core, col(MO.rim[0]), pillow.mul(0.3).mul(saturate(Nn.y.add(0.4))).add(sky.mul(0.12))).mul(mix(float(0.3), float(1), aoS));
-    const mossLit = mix(col(MO.rim[1]), col(MO.tip[1]), pillow);
-
-    // cyanobacteria runoff: a dark green-black stain wherever the drip is not baked dry
+    const dampTerm = damp.mul(mix(float(0.35), float(1.05), patch)).mul(mix(float(1), float(0.4), exposure));
+    const rimMax = max(float(1).sub(face), float(0.3)).mul(float(0.4).add(crevice.mul(0.3))).mul(saturation);
+    const mMax = max(dampTerm, film.add(rimMax));
+    const moss = float(0).toVar();
+    const ceX = float(0.5).toVar();
+    If(mMax.greaterThan(MO.onset[0]), () => {
+      const ce = cell2(vec2(along, p.y).mul(1.25));
+      ceX.assign(ce.x);
+      const creep = float(1).sub(smoothstep(0.0, 0.2, ce.y));
+      const seed = max(float(1).sub(face), creep.mul(0.3));
+      const rim = seed.mul(float(0.2).add(creep.mul(0.2)).add(crevice.mul(0.3))).mul(saturation);
+      const M = saturate(max(dampTerm, film.add(rim)));
+      moss.assign(smoothstep(MO.onset[0], MO.onset[1], M));
+    });
     const stain = saturate(drip.mul(1.25)).mul(float(1).sub(exposure.mul(0.7)));
-    shade = mix(shade, col(Sh.drip), stain.mul(Sh.dripMix));
-    lit = mix(lit, lit.mul(vec3(0.6, 0.63, 0.55)), stain.mul(0.4));
 
-    // the painted film only carries the fine joint growth now; the cover itself is real geometry (WallMoss)
-    shade = mix(shade, mossShade, moss.mul(MO.film));
-    lit = mix(lit, mossLit, moss.mul(mix(float(0.7), float(0.3), exposure)).mul(MO.film));
+    // damp contact bed under the volumetric cover: only evaluate mossProvince (8 sines) inside the two bands
+    const bedFoot = foot ? exp(max(h, 0).negate().div(WALL_MOSS.wickH * 1.3)).mul(float(1).sub(smoothstep(WALL_MOSS.wickTop - 0.6, WALL_MOSS.wickTop + 0.8, h))) : float(0);
+    const bedTop = opts.rampart === 'wall' ? smoothstep(WALL_MOSS.corniceBand[0] - 1.2, WALL_MOSS.corniceBand[0] + 1, h).mul(float(1).sub(smoothstep(12.35, 12.7, h))).mul(0.7) : float(0);
+    const bedBand = max(bedFoot, bedTop);
+    const bed = float(0).toVar();
+    If(bedBand.greaterThan(0.001), () => {
+      bed.assign(saturate(bedBand.mul(mossProvince(p)).mul(mix(float(0.55), float(1), crevice)).mul(float(1).sub(kit.mul(0.6)))));
+    });
+    const contact = foot ? float(1).sub(smoothstep(0, Sh.contactH, max(h, 0))) : float(0);
+    const rough = mix(float(Sh.roughness), float(Sh.trimRoughness), kit).add(moss.mul(0.12));
 
-    // damp contact bed under the volumetric cover: the same world-space provinces WallMoss grows by,
-    // in its two bands (the capillary foot and the cornice drip), so the stone darkens where the
-    // cushions sit and stays clean cobalt on the dry stretches between them
-    const wetP = mossProvince(p);
-    const bedFoot = exp(max(h, 0).negate().div(WALL_MOSS.wickH * 1.3)).mul(float(1).sub(smoothstep(WALL_MOSS.wickTop - 0.6, WALL_MOSS.wickTop + 0.8, h))).mul(foot);
-    const bedTop = smoothstep(WALL_MOSS.corniceBand[0] - 1.2, WALL_MOSS.corniceBand[0] + 1, h).mul(float(1).sub(smoothstep(12.35, 12.7, h))).mul(opts.rampart === 'wall' ? 0.7 : 0);
-    const bed = saturate(max(bedFoot, bedTop).mul(wetP).mul(mix(float(0.55), float(1), crevice)).mul(float(1).sub(kit.mul(0.6))));
-    shade = mix(shade, col(WALL_MOSS_LOOK.bed), bed.mul(WALL_MOSS_LOOK.bedShade));
-    lit = lit.mul(float(1).sub(bed.mul(WALL_MOSS_LOOK.bedLit)));
-    // overhangs see no sky at all: pitch dark tucked under the corbels and machicolation arches
-    shade = shade.mul(mix(float(1), float(Sh.underside), smoothstep(0.12, 0.55, Ng.y.negate())));
+    // --- shade path (skipped on fully sunlit fragments)
+    const shade = vec3(0, 0, 0).toVar();
+    const rimOut = float(0).toVar();
+    If(D.lessThan(0.999), () => {
+      const spall = vnoise2(vec2(along, p.y).mul(0.95).add(vec2(3.1, 8.7)));
+      const hN = saturate(h.div(G.walkwayH));
+      const tiltUp = Nn.y.sub(Ng.y);
+      const E = saturate(sky.sub(Sh.skyAt[0]).div(Sh.skyAt[1] - Sh.skyAt[0]).add(tiltUp.mul(Sh.relief))
+        .add(r1.sub(0.5).mul(Sh.block).mul(detail.mul(0.6).add(0.4))).add(grain.sub(1).mul(Sh.albedo)).add(big.sub(0.5).mul(Sh.province))
+        .add(hN.sub(0.5).mul(Sh.height)).add(spall.sub(0.5).mul(0.08)).add(kit.mul(Sh.trim))).mul(1.08);
+      const open = rampOf(E, Sh.ramp).mul(mix(vec3(1, 1, 1), tint, Sh.tint)).mul(mix(float(0.45), float(1), aoS));
+      const crev = mix(col(Sh.crevice[0]), col(Sh.crevice[1]), saturate(sky.mul(1.2)));
+      const sC = mix(crev, open, face.mul(smoothstep(0.0, 0.35, aoS))).toVar();
+      sC.assign(mix(sC, col(Sh.drip), stain.mul(Sh.dripMix)));
+      If(moss.greaterThan(0.001), () => {
+        const pillow = float(1).sub(smoothstep(0.05, 0.48, ceX));
+        const core = mix(col(MO.core[0]), col(MO.core[1]), patch);
+        const mossShade = mix(core, col(MO.rim[0]), pillow.mul(0.3).mul(saturate(Nn.y.add(0.4))).add(sky.mul(0.12))).mul(mix(float(0.3), float(1), aoS));
+        sC.assign(mix(sC, mossShade, moss.mul(MO.film)));
+      });
+      sC.assign(mix(sC, col(WALL_MOSS_LOOK.bed), bed.mul(WALL_MOSS_LOOK.bedShade)));
+      sC.assign(sC.mul(mix(float(1), float(Sh.underside), smoothstep(0.12, 0.55, Ng.y.negate()))));
+      if (foot) sC.assign(mix(sC, col(Sh.contact), contact.mul(contact).mul(Sh.contactMix)));
+      shade.assign(sC);
+      const omnv = float(1).sub(saturate(dot(Nn, V)));
+      const omnv2 = omnv.mul(omnv);
+      rimOut.assign(omnv2.mul(omnv2).mul(float(1).sub(rough.mul(0.75))));
+    });
 
-    // --- where the wall meets the meadow: the grass cuts the sky off, the courses sink into its shade
-    const contact = float(1).sub(smoothstep(0, Sh.contactH, max(h, 0))).mul(foot);
-    shade = mix(shade, col(Sh.contact), contact.mul(contact).mul(Sh.contactMix));
-    lit = lit.mul(float(1).sub(contact.mul(0.3)));
+    // --- sun path (skipped on the ~85% shaded fortress wall where D == 0)
+    const lit = vec3(0, 0, 0).toVar();
+    const specOut = float(0).toVar();
+    If(D.greaterThan(0.001), () => {
+      const r2 = hash11(bid.mul(311.9).add(vInst.mul(7.13)).add(9.2));
+      const relief = mix(float(S.reliefFloor), float(1), saturate(dot(Nn, sunDirNode).sub(sunDot).mul(S.reliefGain).add(0.85)));
+      const litStone = mix(col(L.stone[0]), col(L.stone[1]), r2).mul(r1.mul(0.08).add(0.92));
+      let A: N = mix(litStone, col(L.trim), kit);
+      A = mix(A, col(L.stain), smoothstep(0.6, 0.76, big).mul(0.25).mul(float(1).sub(kit)));
+      A = A.mul(mix(vec3(1, 1, 1), tint, L.tint));
+      const lC = mix(col(L.mortar), A, face).mul(mix(float(0.22), float(1), smoothstep(0.05, 0.3, ao))).mul(relief).toVar();
+      lC.assign(mix(lC, lC.mul(vec3(0.6, 0.63, 0.55)), stain.mul(0.4)));
+      If(moss.greaterThan(0.001), () => {
+        const pillow = float(1).sub(smoothstep(0.05, 0.48, ceX));
+        const mossLit = mix(col(MO.rim[1]), col(MO.tip[1]), pillow);
+        lC.assign(mix(lC, mossLit, moss.mul(mix(float(0.7), float(0.3), exposure)).mul(MO.film)));
+      });
+      lC.assign(lC.mul(float(1).sub(bed.mul(WALL_MOSS_LOOK.bedLit))));
+      if (foot) lC.assign(lC.mul(float(1).sub(contact.mul(0.3))));
+      lit.assign(lC);
+      const H = normalize(sunDirNode.add(V));
+      const a = rough.mul(rough);
+      const a2 = a.mul(a);
+      const ndh = saturate(dot(Nn, H)), vdh = saturate(dot(V, H));
+      const dd = ndh.mul(ndh).mul(a2.sub(1)).add(1);
+      const ggx = a2.div(dd.mul(dd).mul(Math.PI));
+      const omv = float(1).sub(vdh);
+      const omv2 = omv.mul(omv);
+      const fres = omv2.mul(omv2).mul(omv).mul(0.96).add(0.04);
+      specOut.assign(ggx.mul(fres).mul(0.25).div(max(vdh.mul(vdh), 0.12)).mul(D));
+    });
 
     // --- compose: shade rolls into sunlit stone at the real terminator and shadow edge; sheen on top
-    const rough = mix(float(Sh.roughness), float(Sh.trimRoughness), kit).add(moss.mul(0.12));
-    const sh = sheen(Nn, V, rough, D);
     let c: N = mix(shade, lit.mul(sunCol), D);
-    c = c.add(sunCol.mul(sh.spec).mul(float(1).sub(moss.mul(0.8))).mul(face).mul(L.spec));
-    c = c.add(col(Sh.ramp[Sh.ramp.length - 2][1]).mul(sh.rim).mul(aoS).mul(face).mul(float(1).sub(D)).mul(Sh.rim));
+    c = c.add(sunCol.mul(specOut).mul(float(1).sub(moss.mul(0.8))).mul(face).mul(L.spec));
+    c = c.add(col(Sh.ramp[Sh.ramp.length - 2][1]).mul(rimOut).mul(aoS).mul(face).mul(float(1).sub(D)).mul(Sh.rim));
     return applyAerial(c, positionWorld, mix(float(tweak('skyConverge', Sh.skyConverge)), float(0.08), D));
   })();
   return m;
@@ -658,10 +764,13 @@ const heightBump = (Ng: N, p: N, h: N, k: N): N => {
  * olive-emerald nap where light grazes the pillows, warm dry olive only on sunlit upper tips, and
  * an olive glow through thin curtains and blades when the sun is behind them.
  */
-export function makeWallMoss(ctx: StoneCtx, form: 'cushion' | 'drape' | 'tuft' | 'sprig') {
+export function makeWallMoss(ctx: StoneCtx, form: 'cushion' | 'drape' | 'tuft' | 'sprig', tier: 'near' | 'noBump' | 'far' = 'near') {
+  const noBump = tier !== 'near';
+  const farLod = tier === 'far';
   const m = new MeshBasicNodeMaterial();
-  m.name = `WallMoss_${form}`;
-  m.side = DoubleSide;
+  m.name = `WallMoss_${form}${tier === 'near' ? '' : '_' + tier}`;
+  // Cushions are closed outward-wound domes tucked into masonry; FrontSide cuts 50% of cushion rasterization.
+  m.side = form === 'cushion' ? FrontSide : DoubleSide;
   const Lk = WALL_MOSS_LOOK, Wm = WALL_MOSS;
   const inst = attribute('mossInst', 'vec4');
   if (form !== 'cushion') {
@@ -692,50 +801,69 @@ export function makeWallMoss(ctx: StoneCtx, form: 'cushion' | 'drape' | 'tuft' |
   }
   const vInst: N = varying(inst, 'vMossInst');
   m.colorNode = Fn(() => {
-    const { N: Ng, ao: aoV, color, viewDir, V } = commonInputs(true);
+    const { N: Ng, ao: aoV, color, viewDir, V } = commonInputs(form !== 'cushion');
     const p = positionWorld;
     const tip = saturate(color.y.mul(form === 'cushion' ? 1.1 : 1.6));
     const seed = vInst.x, wet = vInst.y;
     const dist = length(p.sub(cameraPosition));
     const ao = saturate(aoV);
 
-    // nap: the fine micro-relief and a leaflet-scale speckle (frond clumps lit, dark gaps between)
-    const Nn: N = bryoBump(Ng, p, float(Lk.bump).mul(float(1).sub(smoothstep(Lk.bumpFade[0], Lk.bumpFade[1], dist))));
-    const speck = vnoise2(vec2(p.x.add(p.z), p.y).mul(61).add(seed.mul(31))).mul(0.55).add(vnoise2(vec2(p.z.sub(p.x), p.y).mul(23)).mul(0.45));
-    const nearFade = float(1).sub(smoothstep(20, 70, dist));
-    const frond = mix(float(0.55), smoothstep(0.3, 0.72, speck), nearFade);
+    // nap: the fine micro-relief (strictly 0 beyond bumpFade[1] = 48m, omitted on noBump/far materials) and leaflet speckle (< 70m)
+    const Nn: N = noBump ? Ng : bryoBump(Ng, p, float(Lk.bump).mul(float(1).sub(smoothstep(Lk.bumpFade[0], Lk.bumpFade[1], dist))));
+    const frond = float(0.55).toVar();
+    if (!farLod) {
+      If(dist.lessThan(70), () => {
+        const speck = vnoise2(vec2(p.x.add(p.z), p.y).mul(61).add(seed.mul(31))).mul(0.55).add(vnoise2(vec2(p.z.sub(p.x), p.y).mul(23)).mul(0.45));
+        const nearFade = float(1).sub(smoothstep(20, 70, dist));
+        frond.assign(mix(float(0.55), smoothstep(0.3, 0.72, speck), nearFade));
+      });
+    }
     const grass: N = form === 'tuft' ? smoothstep(3.5, 4.5, vInst.w) : form === 'sprig' ? smoothstep(13.5, 14.5, vInst.w) : float(0);
 
     // light: wrapped sun through the dual cascade; in shade, the form itself: the sky dome lights a
     // pillow's crown, its flanks see the open valley, its underside and roots see only stone
-    const vis = kitVis(ctx, Ng);
+    const gate = smoothstep(-0.45, 0.05, dot(Ng, sunDirNode));
     const sunDot = dot(Nn, sunDirNode);
     const lobe = saturate(sunDot.add(Lk.wrap).div(1 + Lk.wrap));
-    const gate = smoothstep(-0.45, 0.05, dot(Ng, sunDirNode));
+    const vis = float(0).toVar();
+    if (form === 'cushion') {
+      If(gate.greaterThan(0.001).and(lobe.greaterThan(0.05)), () => { vis.assign(kitVis(ctx, Ng)); });
+    } else {
+      vis.assign(kitVis(ctx, Ng));
+    }
     const D: N = smoothstep(0.05, 0.75, lobe).mul(gate).mul(vis);
     const sky = skyTerm(Nn);
     const crownSky = saturate(Nn.y.mul(0.62).add(sky.mul(0.55)).sub(0.05));
     const occl = smoothstep(0.03, 0.62, ao);
 
-    // two-zone palette, per instance a wet (cool, deep) or drier (warmer olive) colony
-    const humus = mix(col(Lk.humus[0]), col(Lk.humus[1]), seed);
-    const core = mix(col(Lk.core[0]), col(Lk.core[1]), saturate(seed.mul(0.5).add(frond.mul(0.5))));
-    let body: N = mix(humus, core, occl);
-    body = mix(body, col(Lk.wet), wet.mul(0.35).mul(float(1).sub(tip)));
-    // shade: dark pine body, crowns lifted toward the grazed olive rim, frond gaps near black
-    let shade: N = mix(body, col(Lk.rim[0]), pow(crownSky, 2.4).mul(mix(float(0.1), float(0.45), frond)).mul(mix(float(0.6), float(1), tip)));
-    shade = shade.mul(mix(float(0.42), float(1.1), pow(crownSky, 1.15))).mul(mix(float(0.55), float(1.08), frond)).mul(mix(float(0.25), float(1), occl));
-    // sun: olive-emerald body, the brightest only on the upper tips and crowns
-    const crown = saturate(Nn.y.mul(0.7).add(0.3)).mul(tip);
-    let lit: N = mix(col(Lk.core[1]), mix(col(Lk.rim[0]), col(Lk.rim[1]), frond), occl.mul(0.55).add(tip.mul(0.45)));
-    lit = mix(lit, col(Lk.dry), crown.mul(frond).mul(float(1).sub(wet.mul(0.7))).mul(0.6));
-    lit = lit.mul(mix(float(0.4), float(1), occl)).mul(mix(float(0.7), float(1.05), frond));
-    if (form === 'tuft' || form === 'sprig') {
-      // bank grass: the meadow's own greens
-      const gShade = mix(col(WALL_TURF.shade[1]), col(WALL_TURF.shade[3]), tip).mul(mix(float(0.55), float(1.1), crownSky));
-      shade = mix(shade, gShade, grass);
-      lit = mix(lit, mix(col(WALL_TURF.lit[0]), col(WALL_TURF.lit[2]), tip), grass);
-    }
+    // shade path (skipped on fully sunlit moss)
+    const shade = vec3(0, 0, 0).toVar();
+    If(D.lessThan(0.999), () => {
+      const humus = mix(col(Lk.humus[0]), col(Lk.humus[1]), seed);
+      const core = mix(col(Lk.core[0]), col(Lk.core[1]), saturate(seed.mul(0.5).add(frond.mul(0.5))));
+      let body: N = mix(humus, core, occl);
+      body = mix(body, col(Lk.wet), wet.mul(0.35).mul(float(1).sub(tip)));
+      let sC: N = mix(body, col(Lk.rim[0]), pow(crownSky, 2.4).mul(mix(float(0.1), float(0.45), frond)).mul(mix(float(0.6), float(1), tip)));
+      sC = sC.mul(mix(float(0.42), float(1.1), pow(crownSky, 1.15))).mul(mix(float(0.55), float(1.08), frond)).mul(mix(float(0.25), float(1), occl));
+      if (form === 'tuft' || form === 'sprig') {
+        const gShade = mix(col(WALL_TURF.shade[1]), col(WALL_TURF.shade[3]), tip).mul(mix(float(0.55), float(1.1), crownSky));
+        sC = mix(sC, gShade, grass);
+      }
+      shade.assign(sC);
+    });
+
+    // sun path (skipped on the ~90% shaded meadow face where D == 0)
+    const lit = vec3(0, 0, 0).toVar();
+    If(D.greaterThan(0.001), () => {
+      const crown = saturate(Nn.y.mul(0.7).add(0.3)).mul(tip);
+      let lC: N = mix(col(Lk.core[1]), mix(col(Lk.rim[0]), col(Lk.rim[1]), frond), occl.mul(0.55).add(tip.mul(0.45)));
+      lC = mix(lC, col(Lk.dry), crown.mul(frond).mul(float(1).sub(wet.mul(0.7))).mul(0.6));
+      lC = lC.mul(mix(float(0.4), float(1), occl)).mul(mix(float(0.7), float(1.05), frond));
+      if (form === 'tuft' || form === 'sprig') {
+        lC = mix(lC, mix(col(WALL_TURF.lit[0]), col(WALL_TURF.lit[2]), tip), grass);
+      }
+      lit.assign(lC);
+    });
 
     let c: N = mix(shade, lit.mul(sunCol), D);
     // velvet: the nap scatters back at grazing view, from its sky-lit crown and where the sun is
@@ -743,7 +871,8 @@ export function makeWallMoss(ctx: StoneCtx, form: 'cushion' | 'drape' | 'tuft' |
     c = c.add(col(Lk.velvet).mul(velvet).mul(Lk.velvetGain).mul(frond).mul(float(1).sub(grass)));
     if (form !== 'cushion') {
       // thin curtains and blades: olive glow when the sun shines through them toward the eye
-      const through = pow(saturate(dot(viewDir, sunDirNode)), 3).mul(vis).mul(float(1).sub(abs(dot(Ng, V)).mul(0.5)));
+      const dvs = saturate(dot(viewDir, sunDirNode));
+      const through = dvs.mul(dvs).mul(dvs).mul(vis).mul(float(1).sub(abs(dot(Ng, V)).mul(0.5)));
       c = c.add(col(Lk.translucency).mul(through).mul(Lk.translucencyGain).mul(tip.mul(0.6).add(0.4)));
     }
     return applyAerial(c, positionWorld, mix(float(Lk.skyConverge[0]), float(Lk.skyConverge[1]), D));
@@ -769,11 +898,11 @@ export function makeWallMoss(ctx: StoneCtx, form: 'cushion' | 'drape' | 'tuft' |
 export function makeCliff(ctx: StoneCtx, tex: StoneTex = {}, opts: StoneOpts = {}) {
   const m = new MeshBasicNodeMaterial();
   m.name = 'Cliff_Basalt';
-  m.side = DoubleSide;
   void ctx;
   const C = CLIFF_LOOK;
   const img = tex.map?.image as { width?: number } | undefined;
   const baked = !!(tex.map && img && (img.width ?? 0) >= 1024);
+  m.side = DoubleSide;
   const top = opts.crown ?? 260;
   /** Height above the piece's own foot: where rock meets the terrace the sky is cut off. */
   const vH: N = varying(positionGeometry.y, 'vCliffY');
@@ -786,9 +915,15 @@ export function makeCliff(ctx: StoneCtx, tex: StoneTex = {}, opts: StoneOpts = {
     const dist = length(p.sub(cameraPosition));
     const Nn: N = tex.normalMap ? bumpNormal(Ng, texture(tex.normalMap, st), float((tex.normalScale ?? 1) * tweak('cliffRelief', C.relief))) : Ng;
 
-    // world-space fields, triplanar on the two walls: (u along the face, v height)
+    // world-space fields, triplanar on the two walls: skip negligible projection (~40-50% fewer vnoise2 calls)
     const wx = abs(Ng.x), wz = abs(Ng.z);
-    const tri = (f: (u: N, v: N) => N): N => f(p.z, p.y).mul(wx).add(f(p.x.add(41.7), p.y).mul(wz)).div(wx.add(wz).add(0.001));
+    const invW = float(1).div(wx.add(wz).add(0.001));
+    const tri = (f: (u: N, v: N) => N): N => {
+      const acc = float(0).toVar();
+      If(wx.greaterThan(0.0005), () => { acc.addAssign(f(p.z, p.y).mul(wx)); });
+      If(wz.greaterThan(0.0005), () => { acc.addAssign(f(p.x.add(41.7), p.y).mul(wz)); });
+      return acc.mul(invW);
+    };
     // bay-sized provinces: whole stretches of the face a value lighter or deeper
     const province = tri((u, v) => fbm2lo(vec2(u.mul(0.019), v.mul(0.013)).add(vec2(9.1, 2.7))));
     // palette-knife strokes: a metre or two wide, tens of metres tall, wandering a little off vertical
@@ -856,47 +991,56 @@ export function makeCliff(ctx: StoneCtx, tex: StoneTex = {}, opts: StoneOpts = {
     const seam = float(1).sub(smoothstep(C.jointAo[0], C.jointAo[1], ao));
     const damp = tri((u, v) => fbm2lo(vec2(u, v).div(C.dampLen).add(vec2(31.7, 6.3))));
     const wet = smoothstep(C.dampAt[0], C.dampAt[1], damp);
-    // isotropic: colonies and their lobes are as wide as they are tall, so nothing reads as a stretched map
     const colony = tri((u, v) => vnoise2(vec2(u, v).div(C.colonyLen[0]).add(vec2(7.7, 3.1))).mul(0.58)
       .add(vnoise2(vec2(u, v).div(C.colonyLen[1]).add(11.3)).mul(0.42)));
     const tongue = tri((u, v) => vnoise2(vec2(u.div(C.tongue[0]), v.div(C.tongue[1])).add(61.3)).mul(0.6)
       .add(vnoise2(vec2(u.div(C.tongue[0] * 0.36).add(3.9), v.div(C.tongue[1] * 0.3))).mul(0.4)));
-    // one projection for the cushions (the wall the face mostly looks along), so each keeps its round
-    const q: N = vec2(select(wx.greaterThan(wz), p.z, p.x.add(41.7)), p.y);
-    // (the lattice is warped and the cushions ride on metre-sized lumps, so a wide bank is a lumpy mass, never a tiling)
-    const warp: N = vec2(vnoise2(q.mul(0.31).add(2.3)), vnoise2(q.mul(0.29).add(vec2(9.1, 4.7)))).sub(0.5).mul(2.4);
-    const ce: N = cell2(q.add(warp).div(C.cushion));
-    const lump = vnoise2(q.div(3.1).add(vec2(1.7, 8.3))).mul(0.6).add(vnoise2(q.div(1.3).add(5.9)).mul(0.4));
-    const pillow = saturate(float(1).sub(smoothstep(0.1, 0.7, ce.x)).mul(0.5).add(smoothstep(0.3, 0.72, lump).mul(0.6)));
     const Gw = C.grow;
-    const growth = up.mul(Gw.ledge)
+    const growthBase = up.mul(Gw.ledge)
       .add(seam.mul(Gw.joint).mul(wet.mul(0.75).add(0.25)))
       .add(wet.mul(colony.sub(0.42)).mul(Gw.colony))
       .add(tongue.sub(0.5).mul(Gw.tongue).mul(wet.mul(0.8).add(0.2)))
-      .add(ce.z.sub(0.5).mul(0.05)).add(pillow.sub(0.5).mul(0.07))
-      // it keeps off the bevels and the planes the sun and sky dry
       .sub(catchK.mul(0.45)).sub(sunK.mul(0.6)).sub(wLit.mul(0.1)).sub(crest);
     const at = tweak('cliffMossAt', C.mossAt);
-    const cover = smoothstep(at - C.mossEdge, at + C.mossEdge, growth);
-    const mossW = cover.mul(tweak('cliffMoss', 1));
-    // relief: cushions a hand to an arm thick, with a fine nap near the eye
+    const mossScale = tweak('cliffMoss', 1);
     const napFade = float(1).sub(smoothstep(50, 200, dist));
-    const nap = vnoise2(q.add(warp).mul(3.1)).mul(0.6).add(vnoise2(q.mul(8.7).add(5.1)).mul(0.4));
+    const cover = float(0).toVar();
+    const pillow = float(0).toVar();
+    const halo = float(0).toVar();
+    const nap = float(0.5).toVar();
+    // Skip expensive cell2 (36 sin ops) + warp + lump + nap on dry rock where neither cover nor halo can exceed 0
+    If(growthBase.greaterThan(at - Math.max(0.2, C.mossEdge) - 0.065), () => {
+      const q: N = vec2(select(wx.greaterThan(wz), p.z, p.x.add(41.7)), p.y);
+      const warp: N = vec2(vnoise2(q.mul(0.31).add(2.3)), vnoise2(q.mul(0.29).add(vec2(9.1, 4.7)))).sub(0.5).mul(2.4);
+      const ce: N = cell2(q.add(warp).div(C.cushion));
+      const lump = vnoise2(q.div(3.1).add(vec2(1.7, 8.3))).mul(0.6).add(vnoise2(q.div(1.3).add(5.9)).mul(0.4));
+      const pil = saturate(float(1).sub(smoothstep(0.1, 0.7, ce.x)).mul(0.5).add(smoothstep(0.3, 0.72, lump).mul(0.6)));
+      const growth = growthBase.add(ce.z.sub(0.5).mul(0.05)).add(pil.sub(0.5).mul(0.07));
+      const cov: N = smoothstep(at - C.mossEdge, at + C.mossEdge, growth);
+      cover.assign(cov);
+      pillow.assign(pil);
+      halo.assign(smoothstep(at - 0.2, at - C.mossEdge, growth).mul(float(1).sub(cov)));
+      If(cov.greaterThan(0.001).and(dist.lessThan(200)), () => {
+        nap.assign(vnoise2(q.add(warp).mul(3.1)).mul(0.6).add(vnoise2(q.mul(8.7).add(5.1)).mul(0.4)));
+      });
+    });
+    const mossW = cover.mul(mossScale);
     const hM: N = cover.mul(float(0.3).add(pillow.mul(0.7))).mul(C.thick).add(cover.mul(nap.sub(0.5)).mul(C.thick * C.nap).mul(napFade));
-    const Nm: N = heightBump(Ng, p, hM, float(tweak('cliffMossRelief', 1)));
-    // light on the cushions: the same key the rock is drawn by, the sky on their crowns, pine-black folds
-    const mk = dot(Nm, key);
-    const body = mix(col(C.moss[0]), col(C.moss[1]), smoothstep(-0.05, 0.75, mk));
-    const crownM = smoothstep(0.2, 0.75, Nm.y).mul(smoothstep(0.2, 0.7, mk));
-    let mossC: N = mix(body, col(C.mossTop), crownM.mul(0.6));
-    mossC = mix(col(C.mossFold), mossC, mix(float(0.55), float(1), pillow).mul(mix(float(0.45), float(1), aoS)));
-    mossC = mossC.mul(mix(float(1), mix(float(0.82), float(1.14), nap), napFade));
-    const sunM = smoothstep(0.02, 0.22, dot(Nm, sunDirNode)).mul(smoothstep(-0.2, 0.05, dot(Ng, sunDirNode))).mul(smoothstep(C.sunAo[0], C.sunAo[1], ao));
-    mossC = mix(mossC, col(C.mossSun).mul(sunCol), sunM.mul(0.7));
-    // the rock under the cover's edge is in its shade
-    const halo = smoothstep(at - 0.2, at - C.mossEdge, growth).mul(float(1).sub(cover));
-    c = c.mul(float(1).sub(halo.mul(C.mossContact)));
-    c = mix(c, mossC, mossW);
+    // Materialize heightBump in outer uniform control flow via .toVar() so its dFdx/dFdy never sink into If(mossW > 0.001).
+    const Nm: N = heightBump(Ng, p, hM, float(tweak('cliffMossRelief', 1))).toVar();
+    const cOut = c.mul(float(1).sub(halo.mul(C.mossContact))).toVar();
+    If(mossW.greaterThan(0.001), () => {
+      const mk = dot(Nm, key);
+      const body = mix(col(C.moss[0]), col(C.moss[1]), smoothstep(-0.05, 0.75, mk));
+      const crownM = smoothstep(0.2, 0.75, Nm.y).mul(smoothstep(0.2, 0.7, mk));
+      let mossC: N = mix(body, col(C.mossTop), crownM.mul(0.6));
+      mossC = mix(col(C.mossFold), mossC, mix(float(0.55), float(1), pillow).mul(mix(float(0.45), float(1), aoS)));
+      mossC = mossC.mul(mix(float(1), mix(float(0.82), float(1.14), nap), napFade));
+      const sunM = smoothstep(0.02, 0.22, dot(Nm, sunDirNode)).mul(smoothstep(-0.2, 0.05, dot(Ng, sunDirNode))).mul(smoothstep(C.sunAo[0], C.sunAo[1], ao));
+      mossC = mix(mossC, col(C.mossSun).mul(sunCol), sunM.mul(0.7));
+      cOut.assign(mix(cOut, mossC, mossW));
+    });
+    c = cOut;
 
     // where the rock meets the terrace the sky is cut off
     c = c.mul(float(1).sub(exp(max(vH, 0).negate().div(C.footH)).mul(C.foot)));

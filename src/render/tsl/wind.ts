@@ -8,7 +8,7 @@
 // grass is a soft dome whose sun-facing flank glows and whose far flank sinks into emerald), the
 // same travelling wind swells and the same flower drifts, so a blade, the shell under it and the
 // painted slope behind it can never disagree.
-import { Vector2, Vector3, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three/webgpu';
+import { Matrix4, Vector2, Vector3, DataTexture, RGBAFormat, UnsignedByteType, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping } from 'three/webgpu';
 import {
   Fn, uniform, vec2, vec3, vec4, float, smoothstep, mix, pow, saturate, dot, clamp, max, min, abs, sqrt, length, cameraPosition, texture,
 } from 'three/tsl';
@@ -45,6 +45,12 @@ export const meadowFrame = {
   /** Camera view axis (unit, world) and the cosine of the cone the compute passes cull outside of. */
   camFwd: uniform(new Vector3(0, 0, -1)),
   cullCos: uniform(0.5),
+  /** Camera view-projection matrix and clip-space sphere-padding scales (P[0][0]+1, P[1][1]+1) for exact frustum culling. */
+  viewProj: uniform(new Matrix4()),
+  projPad: uniform(new Vector2(2, 2)),
+  /** Conservative 2D XZ bounding cone of the view frustum for cheap pre-heightAt culling (coneCos = -2 disables). */
+  coneDirXZ: uniform(new Vector2(0, -1)),
+  coneCos: uniform(-2),
   rider: uniform(new Vector3()),
   riderSpeed: uniform(0),
   /** 0..1.3: how hard the bike is working the grass (speed, carve lean). */
@@ -146,12 +152,15 @@ const clumpUV = (xz: N) => {
 // look-dev: ?debug=1&t.grass_clump=0 flattens the stand field, to see what it contributes
 const CLUMP_ON = tweak('grass_clump', 1);
 const PATCH_ON = tweak('grass_patch', 1);
-export const clumpAt = (xz: N): N => {
+export const clumpFromWarp = (xz: N, rawWarp: N): N => {
   if (!CLUMP_ON) return vec4(0.5, 0.75, 1, 0.5);
-  // a soft domain warp: the stands' outlines meander instead of tiling into cobbles
-  const w = vec2(vnoise2(xz.div(7.3).add(vec2(1.3, 9.1))), vnoise2(xz.div(7.3).add(vec2(6.7, 2.9)))).sub(0.5).mul(MEADOW.clumpWarp);
+  const w = rawWarp.sub(0.5).mul(MEADOW.clumpWarp);
   return texture(clumpTexture(), clumpUV(xz.add(w)));
 };
+
+export const clumpWarpRaw = (xz: N): N => vec2(vnoise2(xz.div(7.3).add(vec2(1.3, 9.1))), vnoise2(xz.div(7.3).add(vec2(6.7, 2.9))));
+
+export const clumpAt = (xz: N): N => clumpFromWarp(xz, clumpWarpRaw(xz));
 
 /**
  * Light multiplier of a stand's dome: the sun-facing flank lifts, the far flank and the crease
@@ -266,18 +275,22 @@ export const palePatch = Fn(([xz, drift]: [N, N]) => {
  * `px` is the world size of a pixel there: each scale fades out before it would drop under two
  * pixels, so the far slope reads as sward (never as flat paint) and never shimmers.
  */
-export const swardGrain = (xz: N, px: N): N => {
+export const swardGrainParts = (xz: N) => {
   const along = dot(xz, WIND_DIR), across = dot(xz, WIND_ACROSS);
   const w = vnoise2(xz.div(5.3).add(vec2(8.8, 1.4))).sub(0.5).mul(2.2);
-  const fine = vnoise2(vec2(across.add(w).div(0.22), along.div(0.85)).add(vec2(3.9, 17.2))).sub(0.5);
-  const mid = vnoise2(vec2(across.add(w).div(1.4), along.div(4.6)).add(vec2(21.4, 6.3))).sub(0.5);
-  const broad = vnoise2(vec2(across.add(w.mul(2)).div(3.8), along.div(11)).add(vec2(2.2, 31.9))).sub(0.5);
-  const kf = float(1).sub(smoothstep(0.07, 0.14, px)), km = float(1).sub(smoothstep(0.2, 0.4, px)), kb = float(1).sub(smoothstep(0.55, 1.1, px));
-  // (mostly the broad strokes: the reference's far meadow is soft and directional, not finely mottled)
-  // (broad strokes only, with quiet intervals: with the blur shortened, any fine grain read as an all-over mottle)
-  // soft strokes metres long, light and dark alike, with nothing fine: bright dashes on their own read
-  // as ripples on water, and any fine grain as an all-over mottle once the blur was shortened
-  return mid.mul(km).mul(0.55).add(broad.mul(kb).mul(1.0)).add(fine.mul(kf).mul(0));
+  const mid = vnoise2(vec2(across.add(w).div(1.4), along.div(4.6)).add(vec2(21.4, 6.3)));
+  const broad = vnoise2(vec2(across.add(w.mul(2)).div(3.8), along.div(11)).add(vec2(2.2, 31.9)));
+  return { mid, broad };
+};
+
+export const swardGrainFromParts = (mid01: N, broad01: N, px: N): N => {
+  const km = float(1).sub(smoothstep(0.2, 0.4, px)), kb = float(1).sub(smoothstep(0.55, 1.1, px));
+  return mid01.sub(0.5).mul(km).mul(0.55).add(broad01.sub(0.5).mul(kb).mul(1.0));
+};
+
+export const swardGrain = (xz: N, px: N): N => {
+  const { mid, broad } = swardGrainParts(xz);
+  return swardGrainFromParts(mid, broad, px);
 };
 
 /**
@@ -292,70 +305,80 @@ export const swardGrain = (xz: N, px: N): N => {
  * along a motion-blur streak; this is the scale that survives it (the reference's near grass spans
  * about 1.4x between its darker and lighter quarters, ours spanned 1.17x). Gone by `mottleFar`.
  */
-export const nearMottle = (xz: N, dist: N): N => {
+export const nearMottleRaw = (xz: N): N => {
   const a = vnoise2(xz.div(MEADOW.mottleScale).add(vec2(41.3, 8.9)));
   const b = vnoise2(xz.div(MEADOW.mottleScale * 0.42).add(vec2(3.7, 27.1)));
-  const v = mix(float(MEADOW.mottle[0]), float(MEADOW.mottle[1]), smoothstep(0.25, 0.75, a.mul(0.62).add(b.mul(0.38))));
+  return smoothstep(0.25, 0.75, a.mul(0.62).add(b.mul(0.38)));
+};
+
+export const nearMottleFromRaw = (raw: N, dist: N): N => {
+  const v = mix(float(MEADOW.mottle[0]), float(MEADOW.mottle[1]), raw);
   return mix(v, float(1), smoothstep(tweak('grass_mot0', MEADOW.mottleFar[0]), tweak('grass_mot1', MEADOW.mottleFar[1]), dist));
 };
 
-/**
- * Broad masses of deeper green across the middle and far meadow (a colour multiplier): stretches ten
- * metres across where the sward is fuller and greener, the yellow-lit grass between them. Without
- * them a distant sunlit slope was one smooth lemon wash with specks on it; the reference carries
- * patches of grass colour all the way up its slopes. Shared by shells, far leaves and terrain paint.
- */
-export const farMass = (xz: N, dist: N): N => {
+export const nearMottle = (xz: N, dist: N): N => nearMottleFromRaw(nearMottleRaw(xz), dist);
+
+export const farMassRaw = (xz: N): N => {
   const w = vec2(vnoise2(xz.div(17).add(vec2(3.9, 41.2))), vnoise2(xz.div(17).add(vec2(28.6, 7.3)))).sub(0.5).mul(9);
   const q: N = xz.add(w);
   const n = vnoise2(q.div(MEADOW.farMassScale).add(vec2(61.7, 12.4))).mul(0.6).add(vnoise2(q.div(MEADOW.farMassScale * 0.38).add(vec2(8.2, 53.9))).mul(0.4));
-  const k = smoothstep(MEADOW.farMassCut[0], MEADOW.farMassCut[1], n).mul(smoothstep(tweak('grass_mass0', MEADOW.farMassAt[0]), MEADOW.farMassAt[1], dist)).mul(tweak('grass_mass', 1));
-  return mix(vec3(1, 1, 1), vec3(...MEADOW.farMassTint), k);
+  return smoothstep(MEADOW.farMassCut[0], MEADOW.farMassCut[1], n);
 };
 
-/**
- * Far bloom: 0..1. Past the reach of the flower heads the reference's meadow is still in flower: its
- * middle and far slopes are broken by soft cream patches a few metres across (frame 11), and it is
- * those, not grass detail, that carry the meadow into the distance. Irregular warped blobs, more of
- * them inside the flower drifts; seen at a low angle they foreshorten into the same lens shapes the
- * reference shows. Shared by shell canopy, far leaves and terrain paint.
- */
-export const farBloom = (xz: N, drift: N, dist: N): N => {
+export const farMassFactorFromRaw = (raw: N, dist: N): N =>
+  raw.mul(smoothstep(tweak('grass_mass0', MEADOW.farMassAt[0]), MEADOW.farMassAt[1], dist)).mul(tweak('grass_mass', 1));
+
+export const farMassFactor = (xz: N, dist: N): N => farMassFactorFromRaw(farMassRaw(xz), dist);
+
+export const farMass = (xz: N, dist: N): N => mix(vec3(1, 1, 1), vec3(...MEADOW.farMassTint), farMassFactor(xz, dist));
+
+export const farBloomBase = (xz: N, drift: N): N => {
   const w = vec2(vnoise2(xz.div(7.3).add(vec2(13.1, 2.4))), vnoise2(xz.div(7.3).add(vec2(5.6, 29.8)))).sub(0.5).mul(5);
   const q: N = xz.add(w);
   const n = vnoise2(q.div(MEADOW.farBloomScale).add(vec2(31.9, 6.2))).mul(0.6).add(vnoise2(q.div(MEADOW.farBloomScale * 0.36).add(vec2(4.4, 47.1))).mul(0.4));
   const th = mix(float(MEADOW.farBloomCut[0]), float(MEADOW.farBloomCut[1]), drift);
-  // Broken into pieces a couple of metres across with grass between: whole, a patch seen at a low angle
-  // foreshortened into one pale ribbon across the slope, three times the width of the reference's groups.
   const piece = smoothstep(MEADOW.farBloomBreak[0], MEADOW.farBloomBreak[1], vnoise2(xz.add(w.mul(0.35)).div(MEADOW.farBloomPiece).add(vec2(17.7, 39.2))).mul(0.7).add(vnoise2(xz.div(MEADOW.farBloomPiece * 0.4).add(vec2(52.1, 3.8))).mul(0.3)));
-  return smoothstep(th, th.add(0.12), n).mul(piece).mul(smoothstep(tweak('grass_bloom0', MEADOW.farBloomAt[0]), tweak('grass_bloom1', MEADOW.farBloomAt[1]), dist))
-    // (very far off, seen edge-on, the patches thin to hairlines: there they ease back)
-    .mul(float(1).sub(smoothstep(MEADOW.farBloomEase[0], MEADOW.farBloomEase[1], dist).mul(0.75))).mul(tweak('grass_bloom', 1));
+  return smoothstep(th, th.add(0.12), n).mul(piece);
 };
 
-/**
- * Where the meadow is in flower, 0..1, for a share `p` of the ground: irregular patches a couple of
- * metres across with open grass between them. Flower sites and grass tufts read the same field, so
- * the heads stand in groups with green gaps (sprinkled site by site they were an even confetti), and
- * the grass inside a patch knows to take the flowers' light all through it, not only under a head.
- */
-export const bloomIn = (xz: N, p: N): N => {
+export const farBloomFromBase = (base: N, dist: N): N =>
+  base.mul(smoothstep(tweak('grass_bloom0', MEADOW.farBloomAt[0]), tweak('grass_bloom1', MEADOW.farBloomAt[1]), dist))
+    .mul(float(1).sub(smoothstep(MEADOW.farBloomEase[0], MEADOW.farBloomEase[1], dist).mul(0.75))).mul(tweak('grass_bloom', 1));
+
+export const farBloom = (xz: N, drift: N, dist: N): N => farBloomFromBase(farBloomBase(xz, drift), dist);
+
+export const bloomRaw = (xz: N): N => {
   const w = vec2(vnoise2(xz.div(3.1).add(vec2(7.9, 21.3))), vnoise2(xz.div(3.1).add(vec2(33.2, 4.6)))).sub(0.5).mul(1.8);
   const q: N = xz.add(w);
-  const n = vnoise2(q.div(MEADOW.bloomScale).add(vec2(14.6, 2.9))).mul(0.62).add(vnoise2(q.div(MEADOW.bloomScale * 0.37).add(vec2(5.3, 61.7))).mul(0.38));
-  const t = float(0.5).add(float(0.5).sub(p).mul(MEADOW.bloomSpread));
-  return smoothstep(t.sub(0.07), t.add(0.05), n);
+  return vnoise2(q.div(MEADOW.bloomScale).add(vec2(14.6, 2.9))).mul(0.62).add(vnoise2(q.div(MEADOW.bloomScale * 0.37).add(vec2(5.3, 61.7))).mul(0.38));
 };
+
+export const bloomInFromRaw = (raw: N, p: N): N => {
+  const t = float(0.5).add(float(0.5).sub(p).mul(MEADOW.bloomSpread));
+  return smoothstep(t.sub(0.07), t.add(0.05), raw);
+};
+
+export const bloomIn = (xz: N, p: N): N => bloomInFromRaw(bloomRaw(xz), p);
+
+export const hollowRaw = (xz: N): N => {
+  const w = vec2(vnoise2(xz.div(3.7).add(vec2(12.1, 4.4))), vnoise2(xz.div(3.7).add(vec2(1.6, 19.3)))).sub(0.5).mul(1.6);
+  const q: N = xz.add(w);
+  const n: N = vnoise2(vec2(q.x.mul(0.94).sub(q.y.mul(0.34)), q.x.mul(0.34).add(q.y.mul(0.94))).div(MEADOW.hollowScale).add(vec2(27.3, 9.1))).mul(0.66)
+    .add(vnoise2(q.div(MEADOW.hollowScale * 0.38).add(vec2(5.7, 33.2))).mul(0.34));
+  return smoothstep(MEADOW.hollowCut, MEADOW.hollowCut + 0.12, n);
+};
+
+export const hollowFade = (dist: N): N => float(1).sub(smoothstep(MEADOW.hollowFar[0], MEADOW.hollowFar[1], dist));
 
 export const hollowAt = (xz: N, dist: N): N => {
   const w = vec2(vnoise2(xz.div(3.7).add(vec2(12.1, 4.4))), vnoise2(xz.div(3.7).add(vec2(1.6, 19.3)))).sub(0.5).mul(1.6);
   const q: N = xz.add(w);
   const n = vnoise2(vec2(q.x.mul(0.94).sub(q.y.mul(0.34)), q.x.mul(0.34).add(q.y.mul(0.94))).div(MEADOW.hollowScale).add(vec2(27.3, 9.1))).mul(0.66)
     .add(vnoise2(q.div(MEADOW.hollowScale * 0.38).add(vec2(5.7, 33.2))).mul(0.34));
-  const k = float(1).sub(smoothstep(MEADOW.hollowFar[0], MEADOW.hollowFar[1], dist));
+  const k = hollowFade(dist);
   const cut = MEADOW.hollowCut;
-  const hollow = smoothstep(cut, cut + 0.12, n);
-  const lip = smoothstep(cut - 0.1, cut - 0.02, n).mul(float(1).sub(hollow));
+  const hollow: N = smoothstep(cut, cut + 0.12, n);
+  const lip: N = smoothstep(cut - 0.1, cut - 0.02, n).mul(float(1).sub(hollow));
   return vec2(hollow.mul(k), lip.mul(k));
 };
 
@@ -372,74 +395,54 @@ export const farStroke = (xz: N): N => {
  */
 // Patches a few metres across with hearts about a metre: few enough that open green lies between them
 // (at a third of this scale the slope was flecked with dashes everywhere).
-const patchNoise = (xz: N): N => vnoise2(xz.div(3.0).add(vec2(5.5, 12.3))).mul(0.55).add(vnoise2(xz.div(1.15).add(vec2(8.1, 3.3))).mul(0.3))
+export const patchNoise = (xz: N): N => vnoise2(xz.div(3.0).add(vec2(5.5, 12.3))).mul(0.55).add(vnoise2(xz.div(1.15).add(vec2(8.1, 3.3))).mul(0.3))
   .add(vnoise2(xz.div(0.42).add(vec2(1.9, 7.4))).mul(0.15));
 const patchCut = (drift: N): N => mix(float(MEADOW.driftPocketCut[0]), float(MEADOW.driftPocketCut[1]), drift);
 
-/**
- * 0..1: the heart of a flower patch, a small irregular knot (a few tenths of a metre) where the
- * heads stand thickest. The instanced heads crowd here, and the canopy under them goes the heads'
- * own cream from a few metres out, so a patch has a centre the eye finds first and that still
- * holds together when its heads are too small to draw.
- */
-// Only some patches carry a heart, and they carry it unequally: a second, broader field switches
-// about half of them off and scales the rest, so bright centres stand apart with plain flowering
-// grass between (every patch with the same centre ran, at a distance, into one stripe).
-const heartGate = (xz: N): N => smoothstep(MEADOW.heartGate[0], MEADOW.heartGate[1], vnoise2(xz.div(MEADOW.heartGateScale).add(vec2(31.7, 12.9))));
-export const driftHeart = (xz: N, drift: N): N =>
-  smoothstep(MEADOW.heartCut[0], MEADOW.heartCut[1], patchNoise(xz).sub(patchCut(drift))).mul(heartGate(xz));
+export const heartGate = (xz: N): N => smoothstep(MEADOW.heartGate[0], MEADOW.heartGate[1], vnoise2(xz.div(MEADOW.heartGateScale).add(vec2(31.7, 12.9))));
+export const driftHeartFromCache = (n: N, gate: N, drift: N): N =>
+  smoothstep(MEADOW.heartCut[0], MEADOW.heartCut[1], n.sub(patchCut(drift))).mul(gate);
+export const driftHeart = (xz: N, drift: N): N => driftHeartFromCache(patchNoise(xz), heartGate(xz), drift);
 
-/** vec2(how far the canopy takes the patch colour, how much of that is the patch's cream heart). */
-export const driftPatch = (xz: N, drift: N, dist: N, sk: N): N => {
-  const n = patchNoise(xz);
-  // heads merge into patches only where the eye skims them; from above they stay dots in green
+export const driftPatchFromCache = (n: N, gate: N, drift: N, dist: N, sk: N) => {
   const far = smoothstep(MEADOW.driftPatchAt[0], MEADOW.driftPatchAt[1], dist).mul(sk);
-  // beside the lens a broad faint warmth under the drawn heads; once the heads stop resolving, the
-  // drift is its pockets: irregular cream patches about a metre across, with open green between them
-  // how much of the ground is in a patch: about a fifth inside a drift, an eighth between drifts.
-  // (Coverage on the ground is coverage on screen at any view angle; near half, the patches ran
-  // together into one cream sheet.)
   const cut = patchCut(drift);
   const pocket = smoothstep(mix(float(0.3), cut.sub(0.06), far), mix(float(0.7), cut.add(0.06), far), n);
-  // follows the heads' own density: the thin scatter outside a drift warms the tips a little too
-  // (the reference's sunlit field is in flower almost everywhere: between drifts the far pockets thin, never stop)
   const heads = mix(mix(float(MEADOW.flowerScatter), float(1), far), float(1), drift);
-  // between the pockets the grass stays green: the broad warmth belongs to the near field only
   const broad = float(1).sub(pocket).mul(0.35).mul(MEADOW.driftPatch[0]).mul(float(1).sub(far));
-  // far off, where a patch is a pixel or two deep, patches stop separating and would only pale the
-  // whole slope: they thin away there and leave the grass its own colour
-  // The tint lies flat on the canopy, so on a skimmed slope it foreshortens into long parallel
-  // streaks. It is a near-field warmth only: past `driftPatchThin` the standing floret knots
-  // (objects/Meadow) carry the flowers, as upright clumps with height.
   const thin = float(1).sub(smoothstep(MEADOW.driftPatchThin[0], MEADOW.driftPatchThin[1], dist));
   const halo: N = heads.mul(pocket.mul(mix(float(MEADOW.driftPatch[0]), float(MEADOW.driftPatch[1]), far)).mul(thin).add(broad));
-  // the heart does not thin with distance: it is what is left of a patch far off
-  // (far off the heart's tint stays as a faint yellow-green lift of the grass between its heads)
-  const heart: N = smoothstep(MEADOW.heartCut[0], MEADOW.heartCut[1], n.sub(cut)).mul(heartGate(xz)).mul(smoothstep(MEADOW.driftHeartAt[0], MEADOW.driftHeartAt[1], dist))
+  const rawHeart: N = smoothstep(MEADOW.heartCut[0], MEADOW.heartCut[1], n.sub(cut)).mul(gate);
+  const heart: N = rawHeart.mul(smoothstep(MEADOW.driftHeartAt[0], MEADOW.driftHeartAt[1], dist))
     .mul(MEADOW.driftHeart).mul(mix(float(MEADOW.driftHeartFar), float(1), thin));
   const amt: N = max(halo, heart);
-  return vec2(amt, saturate(heart.div(max(amt, 1e-3))));
+  return { patch: vec2(amt, saturate(heart.div(max(amt, 1e-3)))) as N, rawHeart };
 };
+
+/** vec2(how far the canopy takes the patch colour, how much of that is the patch's cream heart) + raw driftHeart, computed from one patchNoise/heartGate pass. */
+export const driftPatchWithHeart = (xz: N, drift: N, dist: N, sk: N) => driftPatchFromCache(patchNoise(xz), heartGate(xz), drift, dist, sk);
+
+/** vec2(how far the canopy takes the patch colour, how much of that is the patch's cream heart). */
+export const driftPatch = (xz: N, drift: N, dist: N, sk: N): N => driftPatchWithHeart(xz, drift, dist, sk).patch;
 
 /**
  * Tuft-scale relief, 0..1: 0 in the low dark pockets between tufts, 1 on a tuft's crown; features
  * about 0.3 m across (several flower heads wide). It gives the close canopy its depth: short
  * shaded grass between tall lit tufts. Melts to its mean with distance, before it would alias.
  */
-export const tuftField = (xz: N, dist: N): N => {
-  // each octave on its own rotated lattice, and warped: value noise left on the world axes lines its
-  // pockets up into lanes running at the camera
+export const tuftFieldRaw = (xz: N): N => {
   const w = vec2(vnoise2(xz.div(0.9).add(vec2(4.1, 6.6))), vnoise2(xz.div(0.9).add(vec2(9.3, 0.7)))).sub(0.5).mul(0.3);
   const q: N = xz.add(w);
   const r1 = vec2(q.x.mul(0.819).sub(q.y.mul(0.574)), q.x.mul(0.574).add(q.y.mul(0.819)));
   const r2 = vec2(q.x.mul(-0.342).sub(q.y.mul(0.94)), q.x.mul(0.94).add(q.y.mul(-0.342)));
-  // three scales (0.6 m masses, 0.3 m tufts, 0.13 m blades' gaps): one pitch alone smeared, at speed,
-  // into evenly spaced lanes
   const r3 = vec2(q.x.mul(0.5).add(q.y.mul(0.866)), q.x.mul(-0.866).add(q.y.mul(0.5)));
-  // (soft edges: hard-cut round hollows of one size read as a quilt)
-  const n = smoothstep(0.2, 0.8, vnoise2(r3.div(0.85).add(vec2(5.1, 3.3))).mul(0.5).add(vnoise2(r1.div(0.32).add(vec2(7.7, 1.9))).mul(0.32)).add(vnoise2(r2.div(0.11).add(vec2(2.3, 9.4))).mul(0.18)));
-  return mix(n, float(0.72), smoothstep(MEADOW.tuftFieldFar[0], MEADOW.tuftFieldFar[1], dist));
+  return smoothstep(0.2, 0.8, vnoise2(r3.div(0.85).add(vec2(5.1, 3.3))).mul(0.5).add(vnoise2(r1.div(0.32).add(vec2(7.7, 1.9))).mul(0.32)).add(vnoise2(r2.div(0.11).add(vec2(2.3, 9.4))).mul(0.18)));
 };
+
+export const tuftFieldFromRaw = (raw: N, dist: N): N =>
+  mix(raw, float(0.72), smoothstep(MEADOW.tuftFieldFar[0], MEADOW.tuftFieldFar[1], dist));
+
+export const tuftField = (xz: N, dist: N): N => tuftFieldFromRaw(tuftFieldRaw(xz), dist);
 
 /** The colour a drift lends the canopy: warm yellow-green light beside the lens, the heads' own cream once they merge. */
 export const driftColor = (dist: N, sk: N, heart: N): N =>
@@ -502,7 +505,10 @@ export const slopeLight = (Nt: N): N => mix(float(tweak('grass_slope', MEADOW.sl
 export const fieldLight = (Nt: N, xz: N): N => mix(slopeLight(Nt), float(EMBANK.glow), smoothstep(WALL_X + 2, WALL_X + 7, xz.x));
 
 /** 0..1: how much the view rakes across the field (0 looking down into it, 1 skimming the tips). */
-export const grazeOf = (V: N, Nt: N): N => pow(float(1).sub(saturate(dot(V, Nt))), 2.0);
+export const grazeOf = (V: N, Nt: N): N => {
+  const g = float(1).sub(saturate(dot(V, Nt)));
+  return g.mul(g);
+};
 
 /**
  * Light the tips catch beyond their diffuse colour: a gold sheen where the eye skims the field,
@@ -510,7 +516,8 @@ export const grazeOf = (V: N, Nt: N): N => pow(float(1).sub(saturate(dot(V, Nt))
  */
 export const tipGlow = (V: N, Nt: N): N => {
   const graze = grazeOf(V, Nt);
-  const back = pow(saturate(dot(V, sunDirNode).negate().mul(0.5).add(0.5)), 3);
+  const b = saturate(dot(V, sunDirNode).negate().mul(0.5).add(0.5));
+  const back = b.mul(b).mul(b);
   return col(MEADOW.sheen).mul(pow(graze, 2.2).mul(MEADOW.sheenMix).add(back.mul(MEADOW.backlit).mul(0.35)));
 };
 
@@ -521,8 +528,11 @@ export const tipGlow = (V: N, Nt: N): N => {
  */
 export const translucency = (V: N, gust: N): N => {
   const c = dot(V, sunDirNode);
-  const tight = pow(saturate(c), 5);
-  const broad = pow(saturate(c.mul(0.5).add(0.5)), 2).mul(0.32);
+  const s1 = saturate(c);
+  const s2 = s1.mul(s1);
+  const tight = s2.mul(s2).mul(s1);
+  const b1 = saturate(c.mul(0.5).add(0.5));
+  const broad = b1.mul(b1).mul(0.32);
   return col(MEADOW.translucent).mul(tight.add(broad).mul(MEADOW.translucentGain).mul(gust.mul(0.9).add(0.55)));
 };
 

@@ -161,7 +161,13 @@ export class Game {
     // every kit piece is drawn during the warm-up wherever it stands (aqueducts, gates, the
     // alabaster causeway far down the course), and one spray particle, so no pipeline is first
     // built in the middle of a run
-    const kit = this.view.fortress.group.children;
+    // Warm up one mesh per distinct material (not every spatial chunk) so all pipelines compile up front
+    const seenMat = new Set<unknown>();
+    const kit: typeof this.view.fortress.group.children = [];
+    for (const m of [...this.view.fortress.group.children, ...this.view.fortress.moss.group.children]) {
+      const mat = (m as { material?: unknown }).material;
+      if (mat && !seenMat.has(mat)) { seenMat.add(mat); kit.push(m); }
+    }
     for (const m of kit) m.frustumCulled = false;
     this.view.particles.emit('grass', this.s.x, this.s.y, this.s.z, 1, 0);
     for (let i = 0; i < 4; i++) {

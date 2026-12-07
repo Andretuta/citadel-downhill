@@ -170,6 +170,7 @@ export class PineForest {
     geo.instanceCount = this.copses;
     const mesh = new Mesh(geo as unknown as BufferGeometry, this.material(assets, terrain));
     mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
     mesh.name = 'pine-forest';
     this.mesh = mesh;
     this.group.add(mesh);

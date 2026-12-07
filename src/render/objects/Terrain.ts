@@ -18,7 +18,8 @@ import { stepAA } from '../tsl/ramp';
 import { vnoise2, hash21 } from '../tsl/noise';
 import { WALL_X } from '../../world/types';
 import { tweak } from '../../debug/tweak';
-import type { TrailMap } from './TrailMap';
+import { TRAIL_SIZE, type TrailMap } from './TrailMap';
+import type { MeadowCache } from './MeadowCache';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type N = any;
@@ -52,6 +53,7 @@ export interface GroundShading {
   terrain: TerrainGPU;
   dyn: SunMap;
   trail: TrailMap;
+  cache?: MeadowCache;
 }
 
 /**
@@ -61,11 +63,18 @@ export interface GroundShading {
 export const groundVis = (sh: GroundShading, p: N, heightAbove: N, taps: number = SHADOW.groundTaps) => {
   const ceil = sh.terrain.ceilingAt(p.xz);
   const ceilVis = smoothstep(ceil.sub(0.09), ceil.add(0.09), heightAbove);
-  const dynVis = sh.dyn.visibilitySmooth(p, taps);
   const d = p.xz.sub(sh.dyn.center.xz);
   const far = smoothstep(sh.dyn.halfWidth * 0.62, sh.dyn.halfWidth * 0.74, max(abs(d.x), abs(d.y)));
-  const shade = spurShade(p.xz).mul(mix(float(EMBANK.openHill), float(1), wallStands(sh, p.z)));
-  return mix(dynVis.mul(ceilVis), ceilVis, far).mul(float(1).sub(shade));
+  const vis = ceilVis.toVar();
+  If(far.lessThan(0.999).and(ceilVis.greaterThan(0.001)), () => {
+    const dynVis = sh.dyn.visibilitySmooth(p, taps);
+    vis.assign(mix(dynVis.mul(ceilVis), ceilVis, far));
+  });
+  If(p.x.greaterThan(WALL_X + 8), () => {
+    const shade = spurShade(p.xz).mul(mix(float(EMBANK.openHill), float(1), wallStands(sh, p.z)));
+    vis.assign(vis.mul(float(1).sub(shade)));
+  });
+  return vis;
 };
 
 /** 1 where the retaining wall stands at this z (the sun ceiling is several metres tall at its face), 0 on the open hill. */
@@ -97,7 +106,11 @@ export const spurShade = (xz: N): N => {
  * the ellipse under the bike. Both are analytic, so they hold at any distance from the sun map.
  */
 export const groundContact = (sh: GroundShading, xz: N): N => {
-  const wall = exp(max(float(WALL_X).sub(xz.x), 0).negate().div(1.25)).mul(wallStands(sh, xz.y)).mul(MEADOW.contactWall);
+  const wall = float(0).toVar();
+  // exp(-10 / 1.25) = 0.00033: skip wallStands (ceilingAt texture fetch) + exp() on ~90% of the meadow
+  If(xz.x.greaterThan(WALL_X - 10), () => {
+    wall.assign(exp(max(float(WALL_X).sub(xz.x), 0).negate().div(1.25)).mul(wallStands(sh, xz.y)).mul(MEADOW.contactWall));
+  });
   return float(1).sub(max(wall, riderContact(xz)));
 };
 
@@ -160,42 +173,63 @@ export class Terrain {
       // Past the shells it is the canopy itself, as paint, lit by the same stands and swells.
       const cover = bladeCover(p.xz);
       const farK = smoothstep(60, 240, dist);
-      let paint: N = canopyColor(tone, V, N, farK);
       // the painted canopy keeps the sward's grain: wind-combed strokes of tip light, and the dark
       // between stands at the same 1 m and 3 m scales the blades clump at. Each scale fades out
       // before it would drop under a pixel.
-      const along = dot(p.xz, WIND_DIR), across = dot(p.xz, vec2(WIND_DIR.y.negate(), WIND_DIR.x));
-      const warp = vnoise2(p.xz.div(9).add(vec2(2.2, 5.1))).sub(0.5).mul(6);
-      const comb = vnoise2(vec2(across.add(warp).mul(2.9), along.mul(0.75))).mul(0.6).add(vnoise2(vec2(across.mul(0.9), along.mul(0.28)).add(31.7)).mul(0.4)).sub(0.5);
-      const fineK = float(1).sub(smoothstep(90, 220, dist));
-      // the stands the shells billow in, as domes: sun-facing flanks glow, far flanks and the
-      // creases between stands sink (mipmapped, so they melt into an even tone toward the horizon)
-      // Aerial perspective: the stands' contrast melts with distance while the big swells carry the
-      // form, as a painter would lay it; nothing at the horizon reads as a pattern.
       const airK = float(1).sub(smoothstep(MEADOW.paintFade[0], MEADOW.paintFade[1], dist));
-      paint = paint.mul(domeLight(clumpAt(p.xz), airK.mul(0.9)));
-      // and the gust swells rolling down the slope, brightest where the eye skims the tips
-      paint = paint.add(col(MEADOW.gust).mul(MEADOW.gustGain).mul(windBand(p.xz)).mul(max(grazeOf(V, N), farK.mul(0.6))).mul(airK));
-      paint = paint.mul(float(1).add(saturate(comb.mul(2.2)).mul(0.12).mul(fineK)).sub(saturate(comb.mul(-2.2)).mul(0.1).mul(fineK)));
-      // the sward's grain, the same the shells carry (it fades by pixel size, so it reaches as far as it can be seen)
-      paint = paint.mul(float(1).add(swardGrain(p.xz, dist.mul(meadowFrame.pxAngle)).mul(MEADOW.grainAmt).mul(float(1).sub(cover))));
+      const clump = clumpAt(p.xz);
+      const paint = canopyColor(tone, V, N, farK).mul(domeLight(clump, airK.mul(0.9))).toVar();
+      If(airK.greaterThan(0.001), () => {
+        paint.assign(paint.add(col(MEADOW.gust).mul(MEADOW.gustGain).mul(windBand(p.xz)).mul(max(grazeOf(V, N), farK.mul(0.6))).mul(airK)));
+      });
+      If(dist.lessThan(220), () => {
+        const along = dot(p.xz, WIND_DIR), across = dot(p.xz, vec2(WIND_DIR.y.negate(), WIND_DIR.x));
+        const warp = vnoise2(p.xz.div(9).add(vec2(2.2, 5.1))).sub(0.5).mul(6);
+        const comb = vnoise2(vec2(across.add(warp).mul(2.9), along.mul(0.75))).mul(0.6).add(vnoise2(vec2(across.mul(0.9), along.mul(0.28)).add(31.7)).mul(0.4)).sub(0.5);
+        const fineK = float(1).sub(smoothstep(90, 220, dist));
+        paint.assign(paint.mul(float(1).add(saturate(comb.mul(2.2)).mul(0.12).mul(fineK)).sub(saturate(comb.mul(-2.2)).mul(0.1).mul(fineK))));
+      });
+      const openCov = float(1).sub(cover);
+      If(openCov.greaterThan(0.001), () => {
+        paint.assign(paint.mul(float(1).add(swardGrain(p.xz, dist.mul(meadowFrame.pxAngle)).mul(MEADOW.grainAmt).mul(openCov))));
+      });
       const fl = fieldLight(N, p.xz);
       const sk = skim(abs(dot(V, N)));
-      let c: N = farGold(mix(paint, groundDiffuse(tone), cover.mul(0.92)).mul(fl), dist, sk).mul(farMass(p.xz, dist));
-      // the same pale patches the shells carry, melting into the far paint's own tone with distance
-      c = mix(c, col(MEADOW.farStroke).mul(fl), farStroke(p.xz).mul(airK).mul(float(1).sub(cover)).mul(MEADOW.farStrokeAmt));
-      c = mix(c, col(MEADOW.farBloom).mul(fl), farBloom(p.xz, flowerDrift(p.xz), dist).mul(float(1).sub(cover)).mul(MEADOW.farBloomAmt));
-      const pp = palePatch(p.xz, flowerDrift(p.xz)).mul(airK).mul(float(1).sub(cover));
-      c = mix(c, col(MEADOW.patch).mul(fl), pp.mul(MEADOW.patchAmt));
-      // tyre furrow and landing disc: the parted canopy shows its shaded roots
-      const tr = sh.trail.sample(p.xz);
-      c = mix(c, col(MEADOW.trail), saturate(tr.trench.mul(0.96).add(tr.landed.mul(0.45))));
+      const c = farGold(mix(paint, groundDiffuse(tone), cover.mul(0.92)).mul(fl), dist, sk).toVar();
+      If(dist.greaterThan(MEADOW.farMassAt[0]), () => {
+        c.assign(c.mul(farMass(p.xz, dist)));
+      });
+      const driftRaw = float(0).toVar();
+      const needDrift = openCov.greaterThan(0.001).or(dist.greaterThan(40));
+      If(needDrift, () => {
+        driftRaw.assign(flowerDrift(p.xz));
+      });
+      If(openCov.greaterThan(0.001), () => {
+        If(airK.greaterThan(0.001), () => {
+          c.assign(mix(c, col(MEADOW.farStroke).mul(fl), farStroke(p.xz).mul(airK).mul(openCov).mul(MEADOW.farStrokeAmt)));
+        });
+        If(dist.greaterThan(MEADOW.farBloomAt[0]), () => {
+          c.assign(mix(c, col(MEADOW.farBloom).mul(fl), farBloom(p.xz, driftRaw, dist).mul(openCov).mul(MEADOW.farBloomAmt)));
+        });
+        If(airK.greaterThan(0.001), () => {
+          const pp = palePatch(p.xz, driftRaw).mul(airK).mul(openCov);
+          c.assign(mix(c, col(MEADOW.patch).mul(fl), pp.mul(MEADOW.patchAmt)));
+        });
+      });
+      // tyre furrow and landing disc: only sampled inside the 64 m trail window
+      const td = p.xz.sub(sh.trail.u.center);
+      If(max(abs(td.x), abs(td.y)).lessThan(TRAIL_SIZE * 0.5 - 1.0), () => {
+        const tr = sh.trail.sample(p.xz);
+        c.assign(mix(c, col(MEADOW.trail), saturate(tr.trench.mul(0.96).add(tr.landed.mul(0.45)))));
+      });
       const ndl = dot(N, sunDirNode);
-      let grassCol: N = mix(fieldShadow(float(0.25)), c, vis).mul(groundContact(sh, p.xz));
+      const grassCol = mix(fieldShadow(float(0.25)), c, vis).mul(groundContact(sh, p.xz)).toVar();
       // distant wildflower drifts: a soft cream bloom over the tips where the heads are too small to draw
-      const drift = flowerDrift(p.xz).mul(smoothstep(40, 90, dist)).mul(airK.mul(0.7).add(0.3)).mul(mapV.x);
-      const dpv: N = driftPatch(p.xz, drift, dist, sk);
-      grassCol = mix(grassCol, driftColor(dist, sk, dpv.y).mul(fieldLight(N, p.xz)), dpv.x.mul(vis));
+      If(dist.greaterThan(40).and(vis.greaterThan(0.001)), () => {
+        const drift = driftRaw.mul(smoothstep(40, 90, dist)).mul(airK.mul(0.7).add(0.3)).mul(mapV.x);
+        const dpv: N = driftPatch(p.xz, drift, dist, sk);
+        grassCol.assign(mix(grassCol, driftColor(dist, sk, dpv.y).mul(fl), dpv.x.mul(vis)));
+      });
       // stone causeway: the Citadel's limestone ramp
       const stone = mapV.w;
       // bands on the form, cast shadow multiplied in after, so the soft penumbra stays soft
@@ -217,6 +251,13 @@ export class Terrain {
     for (const l of this.lods) {
       const s = l.spacing * 2;
       (l.offset.value as Vector3).set(Math.round(cam.x / s) * s, 0, Math.round(cam.z / s) * s);
+    }
+  }
+
+  dispose() {
+    for (const l of this.lods) {
+      l.mesh.geometry.dispose();
+      (l.mesh.material as MeshBasicNodeMaterial).dispose();
     }
   }
 }

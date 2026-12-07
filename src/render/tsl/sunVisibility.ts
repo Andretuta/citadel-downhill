@@ -50,6 +50,10 @@ export class SunMap {
   private readonly radiusUV = uniform(new Vector2(0, 0));
   /** Where the map fades to "lit" toward its border, as |uv - 0.5| (0.5 is the edge). */
   private readonly edge: readonly [number, number];
+  private readonly tmpInv = new Matrix4();
+  private readonly tmpP = new Vector3();
+  private readonly tmpRight = new Vector3();
+  private readonly tmpUp = new Vector3();
 
   /**
    * `width` x `height` are the frustum on the light plane (m); `height` defaults to square. A map
@@ -120,12 +124,12 @@ export class SunMap {
     cam.updateMatrixWorld(true);
     // snap in light space
     const tx = (cam.right - cam.left) / this.size, ty = (cam.top - cam.bottom) / this.size;
-    const inv = new Matrix4().copy(cam.matrixWorldInverse);
-    const p = target.clone().applyMatrix4(inv);
+    const inv = this.tmpInv.copy(cam.matrixWorldInverse);
+    const p = this.tmpP.copy(target).applyMatrix4(inv);
     const sx = Math.round(p.x / tx) * tx - p.x;
     const sy = Math.round(p.y / ty) * ty - p.y;
-    const right = new Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
-    const up = new Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const right = this.tmpRight.setFromMatrixColumn(cam.matrixWorld, 0);
+    const up = this.tmpUp.setFromMatrixColumn(cam.matrixWorld, 1);
     cam.position.addScaledVector(right, -sx).addScaledVector(up, -sy);
     cam.updateMatrixWorld(true);
     cam.updateProjectionMatrix();

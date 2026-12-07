@@ -3,7 +3,7 @@
 // of a piece are merged into one draw (told apart by a `kitMat` vertex flag), which pays for the
 // extra wall-bay, turret and cliff variants without growing the draw-call count.
 import {
-  Group, InstancedMesh, Matrix4, Mesh, BufferGeometry, BoxGeometry, BufferAttribute, Quaternion, Vector3, Euler,
+  Group, InstancedMesh, Matrix4, Mesh, BufferGeometry, BoxGeometry, BufferAttribute, InstancedBufferAttribute, Quaternion, Vector3, Euler,
   type Material, type Texture,
 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -213,10 +213,33 @@ export function placementMatrix(p: Placement, out: Matrix4) {
   return out;
 }
 
+const CHUNK_Z = 160;
+
+/** Shallow BufferGeometry sharing `base`'s vertex/index buffers with a per-chunk `kitInstId` attribute. */
+function chunkGeometry(base: BufferGeometry, instIds: Float32Array): BufferGeometry {
+  const g = new BufferGeometry();
+  for (const [k, a] of Object.entries(base.attributes)) g.setAttribute(k, a);
+  if (base.index) g.setIndex(base.index);
+  g.setAttribute('kitInstId', new InstancedBufferAttribute(instIds, 1));
+  g.boundingBox = base.boundingBox;
+  g.boundingSphere = base.boundingSphere;
+  return g;
+}
+
+/** Dispose only the chunk-owned `kitInstId` GPU buffer without destroying shared base vertex/index buffers. */
+function disposeChunkGeometry(g: BufferGeometry) {
+  g.setIndex(null);
+  for (const k of Object.keys(g.attributes)) {
+    if (k !== 'kitInstId') g.deleteAttribute(k);
+  }
+  g.dispose();
+}
+
 export class Fortress {
   readonly group = new Group();
   private prims = new Map<AssetId, Prim[]>();
   private meshes: InstancedMesh[] = [];
+  private chunkCache = new Map<string, { sig: string; meshes: InstancedMesh[] }>();
   private version = -1;
   private synced: Course | null = null;
   /** Bumped every time the instance buffers are rebuilt: anything baked from them (the wide sun map) is stale. */
@@ -304,37 +327,69 @@ export class Fortress {
     return { asset: a, fix };
   }
 
-  /** (Re)build instance buffers when the course's placements change. */
+  /** (Re)build instance buffers when the course's placements change, spatially chunked along Z for frustum & shadow culling. */
   sync(course: Course) {
     // keyed on the course as well as its version: the Descent and a fresh Endless course both sit
     // at version 1, and a bare version check left the Descent's wall standing on Endless terrain
     if (course === this.synced && course.version === this.version) { this.moss.update(); return; }
+    const resetCourse = course !== this.synced;
     this.synced = course;
     this.version = course.version;
     this.builds++;
-    for (const m of this.meshes) { this.group.remove(m); m.dispose(); }
-    this.meshes = [];
+    if (resetCourse) {
+      for (const entry of this.chunkCache.values()) {
+        for (const m of entry.meshes) { this.group.remove(m); disposeChunkGeometry(m.geometry); m.dispose(); }
+      }
+      this.chunkCache.clear();
+    }
     const mossItems: MossItem[] = [];
-    const buckets = new Map<string, { asset: AssetId; alabaster: boolean; cast: boolean; mats: Matrix4[] }>();
+    const globalIdx = new Map<string, number>();
+    const buckets = new Map<string, { asset: AssetId; alabaster: boolean; cast: boolean; mats: Matrix4[]; ids: number[]; sigParts: string[] }>();
     for (const p of course.placements) {
       const r = this.resolve(p.asset);
       if (!this.prims.has(r.asset)) continue;
       // Citadel-lit props are one look everywhere: the zone-5 alabaster flag does not split them
       const alabaster = p.alabaster && !CITADEL_LIT.has(r.asset);
-      const key = r.asset + (alabaster ? ':a' : '');
+      const baseKey = r.asset + (alabaster ? ':a' : '');
+      const id = globalIdx.get(baseKey) ?? 0;
+      globalIdx.set(baseKey, id + 1);
+      const chunk = Math.floor(p.z / CHUNK_Z);
+      const key = `${baseKey}#${chunk}`;
       let b = buckets.get(key);
-      if (!b) buckets.set(key, (b = { asset: r.asset, alabaster, cast: p.castShadow, mats: [] }));
+      if (!b) buckets.set(key, (b = { asset: r.asset, alabaster, cast: p.castShadow, mats: [], ids: [], sigParts: [] }));
       const m = placementMatrix(p, new Matrix4());
       if (r.fix) m.multiply(r.fix);
       b.mats.push(m);
+      b.ids.push(id);
+      b.sigParts.push(`${id}:${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${p.rotY.toFixed(3)},${p.sx.toFixed(3)},${p.sy.toFixed(3)},${p.sz.toFixed(3)},${p.shear.toFixed(4)}`);
       if (RAMPART[r.asset]) mossItems.push({ asset: r.asset, p, m });
     }
-    for (const b of buckets.values()) {
-      const cap = Math.max(8, Math.ceil(b.mats.length * 1.25));
+    // Remove chunks dropped by Endless streaming or whose placements changed; reuse unchanged chunks untouched!
+    for (const [key, cached] of [...this.chunkCache]) {
+      const b = buckets.get(key);
+      const sig = b ? b.sigParts.join(';') : '';
+      if (!b || cached.sig !== sig) {
+        for (const m of cached.meshes) { this.group.remove(m); disposeChunkGeometry(m.geometry); m.dispose(); }
+        this.chunkCache.delete(key);
+      }
+    }
+    this.meshes = [];
+    for (const [key, b] of buckets) {
+      const existing = this.chunkCache.get(key);
+      if (existing) {
+        for (const m of existing.meshes) this.meshes.push(m);
+        continue;
+      }
+      const count = b.mats.length;
+      const idsArr = new Float32Array(b.ids);
+      const created: InstancedMesh[] = [];
       for (const pr of this.prims.get(b.asset)!) {
-        const mesh = new InstancedMesh(pr.geo, this.material(pr, b.alabaster), cap);
+        const geo = chunkGeometry(pr.geo, idsArr);
+        const mesh = new InstancedMesh(geo, this.material(pr, b.alabaster), count);
         mesh.name = `${b.asset}:${pr.mat}${b.alabaster ? ':alabaster' : ''}`;
-        mesh.count = b.mats.length;
+        // Draw after FrontSide WallMoss (renderOrder=0) so hardware Early-Z rejects wall stone hidden behind thick moss!
+        mesh.renderOrder = 1;
+        mesh.count = count;
         b.mats.forEach((m, i) => mesh.setMatrixAt(i, m));
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -342,7 +397,9 @@ export class Fortress {
         if (b.cast && pr.casts) { mesh.layers.enable(LAYER_CASTER); mesh.layers.enable(LAYER_KIT); }
         this.group.add(mesh);
         this.meshes.push(mesh);
+        created.push(mesh);
       }
+      this.chunkCache.set(key, { sig: b.sigParts.join(';'), meshes: created });
     }
     this.moss.sync(course, mossItems);
     void m4;

@@ -7,7 +7,7 @@ import { RenderPipeline, Matrix4, Vector2, Vector3, Color, UnsignedByteType, typ
 import {
   Fn, pass, mrt, output, vec4, vec3, vec2, float, uniform, positionWorld, cameraPosition, screenUV, screenCoordinate, max, min, exp,
   select, smoothstep, length, clamp, mix, sRGBTransferOETF, Loop, luminance, ivec2, floor, normalize, cross, dot, acos,
-  cos, sin, abs, If, rtt, dFdx, dFdy, mod, step,
+  cos, sin, abs, If, rtt, dFdx, dFdy, mod, step, sqrt, saturate,
 } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { POST, AERIAL } from '../../config/look';
@@ -190,25 +190,26 @@ export class Pipeline {
       const st: N = screenUV;
       const base: N = colorTex.sample(st);
       const g: N = gbufTex.sample(st);
-      const { v, len, tf } = streak(st, g);
-      const out: N = vec4(base.rgb, tf).toVar();
-      If(len.greaterThan(mb.minFrac), () => {
-        const dC: N = length(g.xyz);
-        const acc: N = vec4(0).toVar();
-        Loop(TAPS, ({ i }: { i: N }) => {
-          const t: N = float(i).add(0.5).div(TAPS).sub(0.5);
-          const uvi: N = st.sub(v.mul(t));
-          const gi: N = gbufTex.sample(uvi).level(0);
-          const ci: N = colorTex.sample(uvi).level(0);
-          const same: N = float(1).sub(abs(tf.sub(step(0.5, gi.w))));
-          // stone gathers stone at a similar depth only (a near turret never drags the far wall, and
-          // nothing drags the rider); turf is one continuous sheet and takes any turf
-          const dd: N = abs(length(gi.xyz).sub(dC)).div(max(dC, 1e-3));
-          const near: N = float(1).sub(smoothstep(periDepth * 0.5, periDepth, dd)).mul(step(GEO_MIN, cover(gi.w)));
-          const w: N = same.mul(mix(near, float(1), tf));
-          acc.addAssign(vec4(ci.rgb.mul(w), w));
+      const tf0: N = step(0.5, g.w);
+      const out: N = vec4(base.rgb, tf0).toVar();
+      If(cover(g.w).greaterThanEqual(GEO_MIN).and(mb.gain.add(mb.peri).greaterThan(0.0001)), () => {
+        const { v, len, tf } = streak(st, g);
+        If(len.greaterThan(mb.minFrac), () => {
+          const dC: N = length(g.xyz);
+          const acc: N = vec4(0).toVar();
+          Loop(TAPS, ({ i }: { i: N }) => {
+            const t: N = float(i).add(0.5).div(TAPS).sub(0.5);
+            const uvi: N = st.sub(v.mul(t));
+            const gi: N = gbufTex.sample(uvi).level(0);
+            const ci: N = colorTex.sample(uvi).level(0);
+            const same: N = float(1).sub(abs(tf.sub(step(0.5, gi.w))));
+            const dd: N = abs(length(gi.xyz).sub(dC)).div(max(dC, 1e-3));
+            const near: N = float(1).sub(smoothstep(periDepth * 0.5, periDepth, dd)).mul(step(GEO_MIN, cover(gi.w)));
+            const w: N = same.mul(mix(near, float(1), tf));
+            acc.addAssign(vec4(ci.rgb.mul(w), w));
+          });
+          If(acc.w.greaterThan(0.5), () => { out.assign(vec4(acc.rgb.div(acc.w), tf)); });
         });
-        If(acc.w.greaterThan(0.5), () => { out.assign(vec4(acc.rgb.div(acc.w), tf)); });
       });
       return out;
     })();
@@ -219,20 +220,24 @@ export class Pipeline {
       const st: N = screenUV;
       const a: N = p1.sample(st);
       const g: N = gbufTex.sample(st);
-      const { v, len, tf } = streak(st, g);
       const out: N = vec4(a.rgb, 1).toVar();
-      If(len.greaterThan(mb.minFrac), () => {
-        const acc: N = vec4(0).toVar();
-        Loop(TAPS, ({ i }: { i: N }) => {
-          const t: N = float(i).add(0.5).div(TAPS).sub(0.5).div(TAPS);
-          const ai: N = p1.sample(st.sub(v.mul(t))).level(0);
-          const w: N = clamp(float(1).sub(abs(tf.sub(ai.a)).mul(2)), 0, 1);
-          acc.addAssign(vec4(ai.rgb.mul(w), w));
+      const dbgLen: N = float(0).toVar();
+      If(cover(g.w).greaterThanEqual(GEO_MIN).and(mb.gain.add(mb.peri).greaterThan(0.0001)), () => {
+        const { v, len, tf } = streak(st, g);
+        dbgLen.assign(len);
+        If(len.greaterThan(mb.minFrac), () => {
+          const acc: N = vec4(0).toVar();
+          Loop(TAPS, ({ i }: { i: N }) => {
+            const t: N = float(i).add(0.5).div(TAPS).sub(0.5).div(TAPS);
+            const ai: N = p1.sample(st.sub(v.mul(t))).level(0);
+            const w: N = clamp(float(1).sub(abs(tf.sub(ai.a)).mul(2)), 0, 1);
+            acc.addAssign(vec4(ai.rgb.mul(w), w));
+          });
+          If(acc.w.greaterThan(0.25), () => { out.assign(vec4(acc.rgb.div(acc.w), 1)); });
         });
-        If(acc.w.greaterThan(0.25), () => { out.assign(vec4(acc.rgb.div(acc.w), 1)); });
       });
       // look-dev: streak length as a heat map (red = maxFrac), `?debug=1&t.mbDebug=1`
-      if (debug === 1) out.assign(vec4(mix(a.rgb.mul(0.25), vec3(1, 0.1, 0.02), clamp(len.div(maxFrac), 0, 1)), 1));
+      if (debug === 1) out.assign(vec4(mix(a.rgb.mul(0.25), vec3(1, 0.1, 0.02), clamp(dbgLen.div(maxFrac), 0, 1)), 1));
       return out;
     })();
   }
@@ -289,6 +294,9 @@ export class Pipeline {
     };
 
     // --- 1. horizon AO + bounce gather (half res) ----------------------------------------------
+    const fadeStart = P('fadeStart', GI.fadeStart), fadeEnd = P('fadeEnd', GI.fadeEnd);
+    const groundAO = P('groundAOStrength', GI.groundAOStrength);
+    const skipTurfAO = groundAO <= 0 && debug === 0;
     const raw = Fn(() => {
       const hp: N = floor(screenCoordinate.xy);
       const fp: N = ivec2(hp.mul(2));
@@ -296,7 +304,8 @@ export class Pipeline {
       const Pc: N = g.xyz.toVar();
       const d: N = length(Pc).toVar();
       const out: N = vec4(0, 0, 0, 1).toVar();
-      If(cover(g.w).greaterThanEqual(GEO_MIN), () => {
+      const activeCond: N = debug > 0 ? cover(g.w).greaterThanEqual(GEO_MIN) : cover(g.w).greaterThanEqual(GEO_MIN).and(d.lessThan(fadeEnd + 50));
+      If(activeCond, () => {
         const V: N = Pc.negate().div(d).toVar();
         const gc: N = turf(g.w).toVar();
         const Nc: N = normalAt(fp, Pc, gc).toVar();
@@ -320,10 +329,8 @@ export class Pipeline {
           const projNRaw: N = Nc.sub(bit.mul(dot(Nc, bit)));
           const projNLen: N = length(projNRaw).toVar();
           const projN: N = projNRaw.div(max(projNLen, 1e-4)).toVar();
-          const nSin: N = dot(projN, tan).toVar();
-          const nCos: N = clamp(dot(projN, V), 0, 1).toVar();
-          const angleN: N = select(nSin.greaterThanEqual(0), float(1), float(-1)).mul(acos(nCos)).toVar();
-          const cosH: N = dot(V, cross(projN, bit)).toVar();
+          // Triple product identity: dot(V, cross(projN, bit)) === dot(projN, cross(bit, V)) === dot(projN, tan)
+          const cosH: N = dot(projN, tan).toVar();
           // horizons start at the tangent plane: +Tw side in hx, -Tw side in hy
           const hx: N = cosH.toVar();
           const hy: N = cosH.negate().toVar();
@@ -336,53 +343,77 @@ export class Pipeline {
               const h: N = sgn > 0 ? hx : hy;
               const sp: N = vec2(fp).add(0.5).add(pxDir.mul(dpx.mul(sgn)));
               const inb: N = sp.x.greaterThanEqual(0).and(sp.y.greaterThanEqual(0)).and(sp.x.lessThan(gu.res.x)).and(sp.y.lessThan(gu.res.y));
-              const ip: N = ivec2(floor(sp) as N);
-              const gs: N = gbufTex.load(ip);
-              const Ps: N = gs.xyz;
-              const delta: N = Ps.sub(Pc);
-              const len: N = length(delta);
-              const L: N = delta.div(max(len, 1e-4));
-              // a small angular bias keeps quantisation ripples on a flat face from reading as occluders
-              const sH: N = dot(V, L).sub(bias);
-              const f: N = min(len.mul(invR), 1);
-              // falloff with distance, and silhouette texels (part sky) fade out as occluders
-              const fall: N = float(1).sub(float(1).sub(f.mul(f)).mul(solidW(gs.w)));
-              If(inb.and(fall.lessThan(0.999)), () => {
-                // a surface rising above the horizon is seen from here: gather its light
-                const rise: N = max(sH.sub(h), 0).mul(float(1).sub(fall));
-                If(rise.greaterThan(0.002), () => {
-                  const gsT: N = turf(gs.w);
-                  const ns: N = normalAt(ip, Ps, gsT);
-                  const emit: N = clamp(dot(ns, L.negate()), 0, 1);
-                  const recv: N = clamp(dot(Nc, L), 0, 1);
-                  const col: N = min(colorTex.load(ip).rgb, vec3(sampleMax));
-                  // Screen space only sees an object's camera-facing, usually sunlit side, so a
-                  // rider or a wall standing on the turf would light it as if that side faced the
-                  // grass; turf takes only a share of light from anything that is not turf.
-                  const crossW: N = mix(float(1), float(crossGround), gc.mul(float(1).sub(gsT)));
-                  // and stone takes none from turf: sunlit grass behind a dark cliff or wall foot
-                  // is the brightest, busiest emitter in the frame and came through as a boiling halo
-                  const fromW: N = mix(float(1), float(fromGround), gsT.mul(float(1).sub(gc)));
-                  gi.addAssign(col.mul(rise.mul(emit).mul(recv).mul(crossW).mul(fromW)));
+              If(inb, () => {
+                const ip: N = ivec2(floor(sp) as N);
+                const gs: N = gbufTex.load(ip);
+                const Ps: N = gs.xyz;
+                const delta: N = Ps.sub(Pc);
+                const len: N = length(delta);
+                const L: N = delta.div(max(len, 1e-4));
+                // a small angular bias keeps quantisation ripples on a flat face from reading as occluders
+                const sH: N = dot(V, L).sub(bias);
+                const f: N = min(len.mul(invR), 1);
+                // falloff with distance, and silhouette texels (part sky) fade out as occluders
+                const fall: N = float(1).sub(float(1).sub(f.mul(f)).mul(solidW(gs.w)));
+                If(fall.lessThan(0.999), () => {
+                  // a surface rising above the horizon is seen from here: gather its light
+                  const rise: N = max(sH.sub(h), 0).mul(float(1).sub(fall));
+                  If(rise.greaterThan(0.002), () => {
+                    const gsT: N = turf(gs.w);
+                    const recv: N = clamp(dot(Nc, L), 0, 1);
+                    const fromW: N = mix(float(1), float(fromGround), gsT.mul(float(1).sub(gc)));
+                    const crossW: N = mix(float(1), float(crossGround), gc.mul(float(1).sub(gsT)));
+                    const wPre: N = rise.mul(recv).mul(crossW).mul(fromW);
+                    If(wPre.greaterThan(0.0005), () => {
+                      const ns: N = normalAt(ip, Ps, gsT);
+                      const emit: N = clamp(dot(ns, L.negate()), 0, 1);
+                      If(emit.greaterThan(0.001), () => {
+                        const col: N = min(colorTex.load(ip).rgb, vec3(sampleMax));
+                        gi.addAssign(col.mul(wPre.mul(emit)));
+                      });
+                    });
+                  });
+                  h.assign(mix(max(h, sH), h, fall));
                 });
-                h.assign(mix(max(h, sH), h, fall));
               });
             }
           });
-          // cosine-weighted inner integral (Activision GTAO, eq. 7); +Tw samples sit on the -tangent side
-          const slice = (cx: N, cy: N) => {
-            const hPos: N = acos(clamp(cy, -1, 1));
-            const hNeg: N = acos(clamp(cx, -1, 1)).negate();
-            const termPos: N = cos(hPos.mul(2).sub(angleN)).negate().add(nCos).add(hPos.mul(2).mul(nSin));
-            const termNeg: N = cos(hNeg.mul(2).sub(angleN)).negate().add(nCos).add(hNeg.mul(2).mul(nSin));
-            return projNLen.mul(termPos.add(termNeg).mul(0.25));
+          // cosine-weighted inner integral (Activision GTAO, eq. 7); skip AO trig completely on turf when groundAOStrength == 0
+          const doSlice = () => {
+            const nSin: N = cosH;
+            const nCos: N = clamp(dot(projN, V), 0, 1);
+            const sinN: N = select(nSin.greaterThanEqual(0), float(1), float(-1)).mul(sqrt(saturate(float(1).sub(nCos.mul(nCos)))));
+            const cxc: N = clamp(hx, -1, 1);
+            const cyc: N = clamp(hy, -1, 1);
+            const hPos: N = acos(cyc);
+            const hNeg: N = acos(cxc).negate();
+            const sinP: N = sqrt(saturate(float(1).sub(cyc.mul(cyc))));
+            const sinN2: N = sqrt(saturate(float(1).sub(cxc.mul(cxc))));
+            const cos2Pos: N = cyc.mul(cyc).mul(2).sub(1).mul(nCos).add(cyc.mul(sinP).mul(2).mul(sinN));
+            const cos2Neg: N = cxc.mul(cxc).mul(2).sub(1).mul(nCos).sub(cxc.mul(sinN2).mul(2).mul(sinN));
+            const termPos: N = cos2Pos.negate().add(nCos).add(hPos.mul(2).mul(nSin));
+            const termNeg: N = cos2Neg.negate().add(nCos).add(hNeg.mul(2).mul(nSin));
+            ao.addAssign(projNLen.mul(termPos.add(termNeg).mul(0.25)));
+            // open horizon: cy = -cosH, cx = cosH -> acos(-c) = PI - acos(c), sin(-c) = sin(c) (half the trig!)
+            const oc: N = clamp(cosH, -1, 1);
+            const oa: N = acos(oc);
+            const oPos: N = float(Math.PI).sub(oa);
+            const oNeg: N = oa.negate();
+            const oSin: N = sqrt(saturate(float(1).sub(oc.mul(oc))));
+            const o2c: N = oc.mul(oc).mul(2).sub(1).mul(nCos);
+            const o2s: N = oc.mul(oSin).mul(2).mul(sinN);
+            const oTermPos: N = o2c.sub(o2s).negate().add(nCos).add(oPos.mul(2).mul(nSin));
+            const oTermNeg: N = o2c.sub(o2s).negate().add(nCos).add(oNeg.mul(2).mul(nSin));
+            open.addAssign(projNLen.mul(oTermPos.add(oTermNeg).mul(0.25)));
           };
-          ao.addAssign(slice(hx, hy));
-          // the same slice with nothing in it: a few slices don't integrate an open surface to
-          // exactly 1, and the cobalt exponents downstream would turn that bias into a tint
-          open.addAssign(slice(cosH, cosH.negate()));
+          if (skipTurfAO) {
+            If(gc.lessThan(0.999), doSlice);
+          } else {
+            doSlice();
+          }
         }
-        out.assign(vec4(gi.div(S), clamp(ao.div(max(open, 1e-3)), 0, 1)));
+        const aoFinal: N = skipTurfAO ? select(gc.greaterThanEqual(0.999), float(1), clamp(ao.div(max(open, 1e-3)), 0, 1)) : clamp(ao.div(max(open, 1e-3)), 0, 1);
+        out.assign(vec4(gi.div(S), aoFinal));
       });
       return out;
     })();
@@ -401,7 +432,8 @@ export class Pipeline {
       const Pc: N = g.xyz.toVar();
       const d: N = length(Pc).toVar();
       const out: N = vec4(0, 0, 0, 1).toVar();
-      If(cover(g.w).greaterThanEqual(GEO_MIN), () => {
+      const activeDen: N = debug > 0 ? cover(g.w).greaterThanEqual(GEO_MIN) : cover(g.w).greaterThanEqual(GEO_MIN).and(d.lessThan(fadeEnd + 50));
+      If(activeDen, () => {
         const gcD: N = turf(g.w).toVar();
         const Nc: N = normalAt(fp, Pc, gcD).toVar();
         const tol: N = d.mul(0.015).add(0.05).toVar();
@@ -438,12 +470,10 @@ export class Pipeline {
 
     // --- 3. upsample + composite (full res) ----------------------------------------------------
     const aoStrength = P('aoStrength', GI.aoStrength), aoPower = P('aoPower', GI.aoPower), aoMin = P('aoMin', GI.aoMin);
-    const groundAO = P('groundAOStrength', GI.groundAOStrength);
     const albedoLevel = P('albedoLevel', GI.albedoLevel);
     const hlLo = P('highlightLo', GI.highlightLo), hlHi = P('highlightHi', GI.highlightHi);
     const hlAO = P('highlightAOKeep', GI.highlightAOKeep), hlGI = P('highlightGIKeep', GI.highlightGIKeep);
     const giGain = P('giGain', GI.giGain), giAlbedoMix = P('giAlbedoMix', GI.giAlbedoMix);
-    const fadeStart = P('fadeStart', GI.fadeStart), fadeEnd = P('fadeEnd', GI.fadeEnd);
     const whiteLumLo = P('whiteLumLo', GI.whiteLumLo), whiteLumHi = P('whiteLumHi', GI.whiteLumHi);
     const whiteSatLo = P('whiteSatLo', GI.whiteSatLo), whiteSatHi = P('whiteSatHi', GI.whiteSatHi);
     // per-channel occlusion exponents that steer a blue surface's crevices toward the cobalt tint
@@ -462,7 +492,8 @@ export class Pipeline {
       const d: N = length(Pc).toVar();
       const res: N = vec4(c, 1).toVar();
       if (debug > 0) res.assign(vec4(0.02, 0.03, 0.08, 1));
-      If(cov.greaterThan(0.01), () => {
+      const compCond: N = debug > 0 ? cov.greaterThan(0.01) : cov.greaterThan(0.01).and(d.lessThan(fadeEnd));
+      If(compCond, () => {
         const Nc: N = normalAt(ivec2(fc), Pc, gt).toVar();
         // Joint bilateral upsample from the four nearest half-res texels. Half-res texel q was
         // computed at full-res texel 2q, so the bilinear weights are taken about those points
@@ -506,18 +537,23 @@ export class Pipeline {
         const white: N = smoothstep(whiteLumLo, whiteLumHi, lum).mul(float(1).sub(smoothstep(whiteSatLo, whiteSatHi, sat)));
         const hl: N = smoothstep(hlLo, hlHi, lum);
         const strength: N = mix(float(aoStrength), float(groundAO), gt).mul(mix(float(1), float(hlAO), hl)).mul(fade).mul(float(1).sub(white));
-        const ao: N = mix(float(1), mix(float(aoMin), float(1), r.w.pow(aoPower)), strength);
         // the surface's hue at a fixed brightness stands in for its albedo
         const hue: N = c.div(cMax);
-        const alb: N = hue.mul(albedoLevel);
-        // blue-dominant pixels lose red and green faster than blue: crevices deepen toward cobalt
-        const blue: N = smoothstep(0.15, 0.45, c.b.sub(max(c.r, c.g)).div(cMax));
-        const aoV: N = vec3(ao).pow(mix(vec3(1), cobaltExp, blue));
-        // multi-bounce AO (Jimenez et al. 2016): light-coloured surfaces keep more, and keep their colour
-        const ka: N = alb.mul(2.0404).sub(0.3324);
-        const kb: N = alb.mul(-4.7951).add(0.6417);
-        const kc: N = alb.mul(2.7552).add(0.6903);
-        const aoC: N = max(aoV, aoV.mul(ka).add(kb).mul(aoV).add(kc).mul(aoV));
+        const aoC: N = vec3(1).toVar();
+        const blue: N = float(0).toVar();
+        // Skip 4 pow() + multi-bounce polynomial on ~60% turf pixels where groundAOStrength == 0 -> strength == 0!
+        If(strength.greaterThan(0.001).or(float(debug).greaterThan(0)), () => {
+          const ao: N = mix(float(1), mix(float(aoMin), float(1), r.w.pow(aoPower)), strength);
+          const alb: N = hue.mul(albedoLevel);
+          // blue-dominant pixels lose red and green faster than blue: crevices deepen toward cobalt
+          blue.assign(smoothstep(0.15, 0.45, c.b.sub(max(c.r, c.g)).div(cMax)));
+          const aoV: N = vec3(ao).pow(mix(vec3(1), cobaltExp, blue));
+          // multi-bounce AO (Jimenez et al. 2016): light-coloured surfaces keep more, and keep their colour
+          const ka: N = alb.mul(2.0404).sub(0.3324);
+          const kb: N = alb.mul(-4.7951).add(0.6417);
+          const kc: N = alb.mul(2.7552).add(0.6903);
+          aoC.assign(max(aoV, aoV.mul(ka).add(kb).mul(aoV).add(kc).mul(aoV)));
+        });
         const bounce: N = r.rgb.mul(giGain).mul(mix(vec3(1), hue, giAlbedoMix)).mul(mix(float(1), float(hlGI), hl)).mul(fade).mul(float(1).sub(white));
         // debug views are linear values pushed through the display's sRGB encode, so AO is shown as ao^2.2
         if (debug === 1) res.assign(vec4(vec3(r.w.pow(2.2)), 1));

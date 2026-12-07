@@ -13,7 +13,7 @@ import {
   RenderTarget, UnsignedByteType, LinearFilter, RepeatWrapping, QuadMesh, MeshBasicNodeMaterial, Vector2, type WebGPURenderer, type Texture,
 } from 'three/webgpu';
 import {
-  Fn, uniform, texture, uv, vec2, vec4, float, fract, max, abs, length, clamp, dot, smoothstep, select, normalize, mix, sin, pow, texture as tex,
+  Fn, uniform, texture, uv, vec2, vec4, float, fract, max, abs, length, clamp, dot, smoothstep, select, normalize, mix, sin, pow, texture as tex, If,
 } from 'three/tsl';
 import { MEADOW } from '../../config/look';
 import { vnoise2 } from '../tsl/noise';
@@ -116,20 +116,29 @@ export class TrailMap {
    * the corridor as the bike passes. `landed`: the disc a landing throws flat. All zero outside the window.
    */
   sample = (xz: N, phase: N = float(0)) => {
-    const s: N = texture(this.rts[0].texture, fract(xz.div(TRAIL_SIZE)));
+    const s: N = texture(this.rts[0].texture, fract(xz.div(TRAIL_SIZE))).level(float(0));
     const win = this.window(xz);
     const v: N = s.z;
-    const closing: N = smoothstep(CLOSE[0], CLOSE[1], v);
-    const wobble = sin(v.mul(46).add(phase)).mul(closing).mul(float(1).sub(closing)).mul(0.5);
-    const trench: N = clamp(closing.add(wobble), 0, 1).mul(win);
-    const part: N = smoothstep(0.02, SHOULDER * 0.8, v).mul(float(1).sub(closing)).mul(win);
-    // the crease: how deep into the fresh centre line this point lies (darkest on the line itself)
-    // ...broken along the path into dark pockets between runs where laid grass covers it, so the
-    // line stays legible through a bend without becoming a ruled stripe
-    // (soft-edged along the path: a hard cut left square-ended dark blocks in the track)
-    const pocket = smoothstep(0.26, 0.74, vnoise2(xz.mul(1.6).add(vec2(3.1, 7.7))));
-    const crease: N = trench.mul(smoothstep(0.2, 0.6, v)).mul(mix(float(0.78), float(1), pocket));
-    return { push: s.xy.mul(2).sub(1) as N, trench, part, crease, pocket: pocket as N, landed: s.w.mul(win) as N };
+    const trench = float(0).toVar();
+    const part = float(0).toVar();
+    const pocket = float(0.5).toVar();
+    const crease = float(0).toVar();
+    // Skip vnoise2 (4 sin ops) and wobble sin() on the ~96% of trail-window pixels with no tyre mark!
+    If(v.greaterThan(0.02), () => {
+      const closing: N = smoothstep(CLOSE[0], CLOSE[1], v);
+      const wobble = sin(v.mul(46).add(phase)).mul(closing).mul(float(1).sub(closing)).mul(0.5);
+      const tr: N = clamp(closing.add(wobble), 0, 1).mul(win);
+      trench.assign(tr);
+      part.assign(smoothstep(0.02, SHOULDER * 0.8, v).mul(float(1).sub(closing)).mul(win));
+      // the crease: how deep into the fresh centre line this point lies (darkest on the line itself)
+      // ...broken along the path into dark pockets between runs where laid grass covers it, so the
+      // line stays legible through a bend without becoming a ruled stripe
+      // (soft-edged along the path: a hard cut left square-ended dark blocks in the track)
+      const pk = smoothstep(0.26, 0.74, vnoise2(xz.mul(1.6).add(vec2(3.1, 7.7))));
+      pocket.assign(pk);
+      crease.assign(tr.mul(smoothstep(0.2, 0.6, v)).mul(mix(float(0.78), float(1), pk)));
+    });
+    return { push: s.xy.mul(2).sub(1) as N, trench, part, crease, pocket, landed: s.w.mul(win) as N };
   };
 
   update(renderer: WebGPURenderer, cx: number, cz: number, ax: number, az: number, bx: number, bz: number, power: number, dt: number) {

@@ -107,4 +107,10 @@ export class TerrainGPU {
     const outside = max(float(0).sub(fc), fc.sub(u.nx)).greaterThan(0);
     return select(outside, m.mul(0).add(vec2(1, 0).xyyy), m);
   };
+
+  dispose() {
+    this.heightTex.dispose();
+    this.ceilTex.dispose();
+    this.mapTex.dispose();
+  }
 }

@@ -16,6 +16,7 @@ import { PHYS } from '../config/tuning';
 import { aerialUniforms } from './tsl/aerial';
 import { Terrain } from './objects/Terrain';
 import { Meadow } from './objects/Meadow';
+import { MeadowCache } from './objects/MeadowCache';
 import { GrassShells } from './objects/GrassShells';
 import { TrailMap } from './objects/TrailMap';
 import { Fortress } from './objects/Fortress';
@@ -57,6 +58,7 @@ export class GameView {
   terrainGPU!: TerrainGPU;
   trail!: TrailMap;
   terrain!: Terrain;
+  meadowCache!: MeadowCache;
   meadow!: Meadow;
   shells!: GrassShells;
   fortress!: Fortress;
@@ -75,6 +77,19 @@ export class GameView {
   private citadelBakeZ = 0;
   private prevWheel = new Vector3();
   private capeAcc = 0;
+  private tmpWideCenter = new Vector3();
+  private tmpTa = new Vector3();
+  private tmpTb = new Vector3();
+  private tmpFwd = new Vector3();
+  private tmpCenter = new Vector3();
+  private tmpWheel = new Vector3();
+  private tmpCamFwd = new Vector3();
+  private tmpRiderPos = new Vector3();
+  private tmpRiderMid = new Vector3();
+  private tmpRiderVel = new Vector3();
+  private tmpPrevCam = new PerspectiveCamera();
+  private tmpRelMat = new Matrix4();
+  private tmpRS = new Vector3();
   readonly capeDrive: CapeDrive;
   isWebGPU = false;
   frameMs = 0;
@@ -109,11 +124,13 @@ export class GameView {
     this.course = course;
     this.terrainGPU = new TerrainGPU(course.hf);
     this.trail = new TrailMap();
-    const sh = { terrain: this.terrainGPU, dyn: this.dyn, trail: this.trail };
+    this.meadowCache = new MeadowCache();
+    const sh = { terrain: this.terrainGPU, dyn: this.dyn, trail: this.trail, cache: this.meadowCache };
     this.terrain = new Terrain(sh);
-    this.meadow = new Meadow(sh);
+    const hasFirstInstance = this.isWebGPU && this.renderer.hasFeature('indirect-first-instance');
+    this.meadow = new Meadow(sh, hasFirstInstance);
     this.shells = new GrassShells(sh);
-    this.meadow.group.add(this.shells.mesh);
+    this.meadow.group.add(this.shells.group);
     const stoneCtx = { dyn: this.dyn, cit: this.cit, wide: this.wide };
     this.fortress = new Fortress(models, stoneCtx);
     this.citadel = new Citadel(models.citadel, stoneCtx);
@@ -138,13 +155,18 @@ export class GameView {
 
   setCourse(course: Course) {
     this.course = course;
-    this.terrainGPU = new TerrainGPU(course.hf);
     this.scene.remove(this.terrain.group, this.meadow.group);
-    const sh = { terrain: this.terrainGPU, dyn: this.dyn, trail: this.trail };
+    this.terrain.dispose();
+    this.meadow.dispose();
+    this.shells.dispose();
+    this.terrainGPU.dispose();
+    this.terrainGPU = new TerrainGPU(course.hf);
+    const sh = { terrain: this.terrainGPU, dyn: this.dyn, trail: this.trail, cache: this.meadowCache };
     this.terrain = new Terrain(sh);
-    this.meadow = new Meadow(sh);
+    const hasFirstInstance = this.isWebGPU && this.renderer.hasFeature('indirect-first-instance');
+    this.meadow = new Meadow(sh, hasFirstInstance);
     this.shells = new GrassShells(sh);
-    this.meadow.group.add(this.shells.mesh);
+    this.meadow.group.add(this.shells.group);
     this.scene.add(this.terrain.group, this.meadow.group);
     this.pines.setTerrain(this.pineAssets, this.terrainGPU);
     this.mountains.place(0, 0);
@@ -167,7 +189,8 @@ export class GameView {
     const dx = cam.x - this.wideAt.x, dz = cam.z - this.wideAt.z;
     if (this.wideBuild === this.fortress.builds && dx * dx + dz * dz < SHADOW.wideStep * SHADOW.wideStep) return;
     const z = cam.z - SHADOW.wideAhead;
-    this.wide.fit(new Vector3(WALL_X + WALL_THICK / 2, this.course.wallBase(z) + MERLON_H * 0.5, z), SHADOW.wideDepth);
+    this.tmpWideCenter.set(WALL_X + WALL_THICK / 2, this.course.wallBase(z) + MERLON_H * 0.5, z);
+    this.wide.fit(this.tmpWideCenter, SHADOW.wideDepth);
     this.wide.render(this.renderer, this.scene, this.casterMat, this.casterCam);
     this.wideAt.copy(cam);
     this.wideBuild = this.fortress.builds;
@@ -256,9 +279,10 @@ export class GameView {
     const B = CAPE_SIM.breeze, K = CAPE_SIM.breezePerSpeed;
     d.wind = [(B[0] + K[0] * snap.speed) * gust, (B[1] + K[1] * snap.speed) * gust, (B[2] + K[2] * snap.speed) * gust];
     if (info.air) d.wind = [snap.vx + info.air[0] * gust, snap.vy + info.air[1] * gust, snap.vz + info.air[2] * gust];
-    const ta = new Vector3(), tb = new Vector3();
+    const ta = this.tmpTa, tb = this.tmpTb;
     this.rider.torso(ta, tb);
-    d.torsoA = [ta.x, ta.y, ta.z]; d.torsoB = [tb.x, tb.y, tb.z];
+    d.torsoA[0] = ta.x; d.torsoA[1] = ta.y; d.torsoA[2] = ta.z;
+    d.torsoB[0] = tb.x; d.torsoB[1] = tb.y; d.torsoB[2] = tb.z;
     d.speed = snap.speed; d.glide = info.glide; d.tuck = snap.tuck; d.grind = info.grind; d.updraft = info.updraft;
     d.still = info.still; d.chargeLeft = info.chargeLeft; d.groundY = info.groundY; d.time = time;
     d.frameVel = info.frozen ? [snap.vx, snap.vy, snap.vz] : [0, 0, 0];
@@ -281,6 +305,7 @@ export class GameView {
     const cam = this.director.cam;
     this.renderer.info.reset();
     this.terrainGPU.sync();
+    this.fortress.moss.setEye(cam.position);
     this.fortress.sync(this.course);
     if (!this.citadelBaked || Math.abs(this.citadel.group.position.z - this.citadelBakeZ) > 60) this.bakeCitadel();
     this.cit.matrix.value; // keep
@@ -298,13 +323,13 @@ export class GameView {
     meadowUniforms.riderAir.value = Math.min(1, Math.max(0, (lift - 0.08) / 0.5));
     riderUniforms.pxAngle.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(1, innerHeight);
     // dynamic sun map: centred a little ahead of the rider so camera + rider + nearby kit fit
-    const fwd = new Vector3(-Math.sin(snap.heading), 0, -Math.cos(snap.heading));
-    const center = new Vector3(snap.x, snap.y, snap.z).addScaledVector(fwd, 14);
+    const fwd = this.tmpFwd.set(-Math.sin(snap.heading), 0, -Math.cos(snap.heading));
+    const center = this.tmpCenter.set(snap.x, snap.y, snap.z).addScaledVector(fwd, 14);
     this.dyn.fit(center, SHADOW.dynamicDepth);
     this.dyn.render(this.renderer, this.scene, this.casterMat, this.casterCam);
     this.updateWide(cam.position);
     // trail map: segment between the previous and current rear-wheel contact
-    const wheel = new Vector3(snap.x, snap.y, snap.z).addScaledVector(fwd, -0.52);
+    const wheel = this.tmpWheel.set(snap.x, snap.y, snap.z).addScaledVector(fwd, -0.52);
     if (this.prevWheel.distanceTo(wheel) > 5) this.prevWheel.copy(wheel);
     const push = grassPush(snap.speed, snap.lean);
     // a frozen still keeps the furrow it was given (see primeTrail); nothing new is stamped
@@ -312,27 +337,32 @@ export class GameView {
     this.prevWheel.copy(wheel);
     // meadow + terrain
     this.terrain.update(cam.position);
-    const camFwd = new Vector3();
+    const camFwd = this.tmpCamFwd;
     cam.getWorldDirection(camFwd);
-    const sp = new Vector3(snap.vx, 0, snap.vz);
-    this.meadow.update(cam.position, camFwd.x, camFwd.z, new Vector3(snap.x, snap.y, snap.z), snap.speed, push, sp.x, sp.z, cam.fov, innerHeight, camFwd, cam.aspect);
-    this.shells.update(cam.position);
-    // per-tuft meadow passes: after the sun maps and the trail map, before the scene pass reads them
-    this.meadow.compute(this.renderer);
+    const riderPos = this.tmpRiderPos.set(snap.x, snap.y, snap.z);
+    this.meadow.update(cam.position, camFwd.x, camFwd.z, riderPos, snap.speed, push, snap.vx, snap.vz, cam.fov, innerHeight, camFwd, cam.aspect, cam);
+    // Use bare heightfield (not course.heightAt which includes overhead decks) to match the rendered shell surface
+    this.shells.update(cam.position, (x, z) => this.course.hf.heightAt(x, z));
+    // update toroidal meadow field cache (incremental strips only) before meadow & shell passes read it
+    this.meadowCache.update(this.renderer, cam.position);
+    // per-tuft meadow passes + shell lattice vertex compute: after sun & trail maps, before scene pass
+    this.meadow.compute(this.renderer, this.shells.computeNode);
     // effects
-    this.birds.update(time, p.frozen ? 0 : dt, new Vector3(snap.x, snap.y, snap.z), snap.speed);
-    this.windfx.update(this.course.rings, cam.position, time, new Vector3(snap.x, snap.y + 0.9, snap.z), new Vector3(snap.vx, snap.vy, snap.vz), p.tier, p.glide);
+    this.birds.update(time, p.frozen ? 0 : dt, riderPos, snap.speed);
+    this.tmpRiderMid.set(snap.x, snap.y + 0.9, snap.z);
+    this.tmpRiderVel.set(snap.vx, snap.vy, snap.vz);
+    this.windfx.update(this.course.rings, cam.position, time, this.tmpRiderMid, this.tmpRiderVel, p.tier, p.glide);
     this.particles.update(p.frozen ? 0 : dt);
     this.ghost.update(time, (x, z) => this.course.heightAt(x, z));
     // ground blur: reproject against a virtual previous camera displaced by velocity * shutter
     const shutter = 1 / 22;
-    const prevCam = new PerspectiveCamera().copy(cam);
-    prevCam.position.addScaledVector(new Vector3(snap.vx, snap.vy, snap.vz), -shutter);
+    const prevCam = this.tmpPrevCam.copy(cam);
+    prevCam.position.addScaledVector(this.tmpRiderVel, -shutter);
     prevCam.updateMatrixWorld(true);
-    const rel = new Matrix4().makeTranslation(cam.position.x, cam.position.y, cam.position.z);
+    const rel = this.tmpRelMat.makeTranslation(cam.position.x, cam.position.y, cam.position.z);
     this.pipeline.u.prevVP.value.multiplyMatrices(prevCam.projectionMatrix, prevCam.matrixWorldInverse).multiply(rel);
     this.pipeline.u.strength.value = smooth(POST.blurSpeedLo, POST.blurSpeedHi, p.blurSpeed);
-    const rs = new Vector3(snap.x, snap.y + 0.9, snap.z).project(cam);
+    const rs = this.tmpRS.copy(this.tmpRiderMid).project(cam);
     this.pipeline.u.riderUV.value.set(rs.x * 0.5 + 0.5, 0.5 - rs.y * 0.5);
     this.pipeline.render();
     this.frameMs = performance.now() - t0;
