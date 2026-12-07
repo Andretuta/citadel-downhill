@@ -28,6 +28,21 @@ export class Heightfield {
   rowHi: number;
   /** Bumped whenever rows change; GPU uploads when it differs. */
   version = 0;
+  /** Dirty world-row span [dirtyLo, dirtyHi) for partial GPU ring-buffer uploads (empty when dirtyHi <= dirtyLo). */
+  dirtyLo = 0;
+  dirtyHi = 0;
+
+  /** Record that world rows [r0, r1) were modified and need GPU upload. */
+  markDirty(r0: number, r1: number) {
+    if (r1 <= r0) return;
+    if (this.dirtyHi <= this.dirtyLo) {
+      this.dirtyLo = r0;
+      this.dirtyHi = r1;
+    } else {
+      if (r0 < this.dirtyLo) this.dirtyLo = r0;
+      if (r1 > this.dirtyHi) this.dirtyHi = r1;
+    }
+  }
 
   constructor(nx: number, nz: number, cell: number, x0: number, z0: number) {
     this.nx = nx;

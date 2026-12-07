@@ -239,11 +239,16 @@ export class Fortress {
   readonly group = new Group();
   private prims = new Map<AssetId, Prim[]>();
   private meshes: InstancedMesh[] = [];
-  private chunkCache = new Map<string, { sig: string; meshes: InstancedMesh[] }>();
+  private chunkCache = new Map<string, { baseKey: string; cap: number; sig: string; meshes: InstancedMesh[] }>();
+  /** Pool of hidden InstancedMesh chunks per baseKey so Endless recycles already-compiled WebGPU RenderObjects without NodeBuilder stalls. */
+  private chunkPool = new Map<string, { cap: number; meshes: InstancedMesh[] }[]>();
   private version = -1;
   private synced: Course | null = null;
   /** Bumped every time the instance buffers are rebuilt: anything baked from them (the wide sun map) is stale. */
   builds = 0;
+  /** World-Z range [changedMinZ, changedMaxZ] of chunks created or removed on the last build (Infinity..-Infinity if none). */
+  changedMinZ = Infinity;
+  changedMaxZ = -Infinity;
   private ctx: StoneCtx;
   private mats = new Map<string, Material>();
   private fixes = new Map<string, Matrix4 | null>();
@@ -336,27 +341,37 @@ export class Fortress {
     this.synced = course;
     this.version = course.version;
     this.builds++;
+    this.changedMinZ = resetCourse ? -Infinity : Infinity;
+    this.changedMaxZ = resetCourse ? Infinity : -Infinity;
     if (resetCourse) {
+      // Park all existing chunks into the pool (hidden) so switching Descent <-> Endless reuses compiled RenderObjects!
       for (const entry of this.chunkCache.values()) {
-        for (const m of entry.meshes) { this.group.remove(m); disposeChunkGeometry(m.geometry); m.dispose(); }
+        for (const m of entry.meshes) { m.visible = false; m.count = 0; }
+        let list = this.chunkPool.get(entry.baseKey);
+        if (!list) this.chunkPool.set(entry.baseKey, (list = []));
+        list.push({ cap: entry.cap, meshes: entry.meshes });
       }
       this.chunkCache.clear();
     }
     const mossItems: MossItem[] = [];
     const globalIdx = new Map<string, number>();
-    const buckets = new Map<string, { asset: AssetId; alabaster: boolean; cast: boolean; mats: Matrix4[]; ids: number[]; sigParts: string[] }>();
+    const isEndless = course.kind === 'endless';
+    const buckets = new Map<string, { baseKey: string; asset: AssetId; alabaster: boolean; cast: boolean; chunk: number; mats: Matrix4[]; ids: number[]; sigParts: string[] }>();
     for (const p of course.placements) {
       const r = this.resolve(p.asset);
       if (!this.prims.has(r.asset)) continue;
       // Citadel-lit props are one look everywhere: the zone-5 alabaster flag does not split them
       const alabaster = p.alabaster && !CITADEL_LIT.has(r.asset);
       const baseKey = r.asset + (alabaster ? ':a' : '');
-      const id = globalIdx.get(baseKey) ?? 0;
-      globalIdx.set(baseKey, id + 1);
+      // Endless uses a stable position-based seed so pruning behind the rider never shifts kitInstId ahead
+      const id = isEndless
+        ? Math.abs(Math.round(p.z * 0.25) * 31 + Math.round(p.x * 0.5) * 7) % 8192
+        : (globalIdx.get(baseKey) ?? 0);
+      if (!isEndless) globalIdx.set(baseKey, id + 1);
       const chunk = Math.floor(p.z / CHUNK_Z);
       const key = `${baseKey}#${chunk}`;
       let b = buckets.get(key);
-      if (!b) buckets.set(key, (b = { asset: r.asset, alabaster, cast: p.castShadow, mats: [], ids: [], sigParts: [] }));
+      if (!b) buckets.set(key, (b = { baseKey, asset: r.asset, alabaster, cast: p.castShadow, chunk, mats: [], ids: [], sigParts: [] }));
       const m = placementMatrix(p, new Matrix4());
       if (r.fix) m.multiply(r.fix);
       b.mats.push(m);
@@ -364,13 +379,58 @@ export class Fortress {
       b.sigParts.push(`${id}:${p.x.toFixed(2)},${p.y.toFixed(2)},${p.z.toFixed(2)},${p.rotY.toFixed(3)},${p.sx.toFixed(3)},${p.sy.toFixed(3)},${p.sz.toFixed(3)},${p.shear.toFixed(4)}`);
       if (RAMPART[r.asset]) mossItems.push({ asset: r.asset, p, m });
     }
-    // Remove chunks dropped by Endless streaming or whose placements changed; reuse unchanged chunks untouched!
+    const writeChunk = (meshes: InstancedMesh[], prims: Prim[], b: { mats: Matrix4[]; ids: number[]; cast: boolean }) => {
+      const count = b.mats.length;
+      for (let pi = 0; pi < meshes.length; pi++) {
+        const mesh = meshes[pi];
+        const pr = prims[pi];
+        mesh.count = count;
+        mesh.visible = count > 0;
+        for (let i = 0; i < count; i++) mesh.setMatrixAt(i, b.mats[i]);
+        mesh.instanceMatrix.needsUpdate = true;
+        const idAttr = mesh.geometry.getAttribute('kitInstId') as InstancedBufferAttribute;
+        const arr = idAttr.array as Float32Array;
+        for (let i = 0; i < count; i++) arr[i] = b.ids[i];
+        idAttr.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        mesh.computeBoundingBox();
+        if (b.cast && pr.casts) { mesh.layers.enable(LAYER_CASTER); mesh.layers.enable(LAYER_KIT); }
+        else { mesh.layers.disable(LAYER_CASTER); mesh.layers.disable(LAYER_KIT); }
+      }
+    };
+    const recycle = (baseKey: string, cap: number, meshes: InstancedMesh[]) => {
+      for (const m of meshes) { m.visible = false; m.count = 0; }
+      let list = this.chunkPool.get(baseKey);
+      if (!list) this.chunkPool.set(baseKey, (list = []));
+      list.push({ cap, meshes });
+    };
+    // Park chunks removed by Endless streaming; update changed chunks in-place when capacity allows
     for (const [key, cached] of [...this.chunkCache]) {
       const b = buckets.get(key);
-      const sig = b ? b.sigParts.join(';') : '';
-      if (!b || cached.sig !== sig) {
-        for (const m of cached.meshes) { this.group.remove(m); disposeChunkGeometry(m.geometry); m.dispose(); }
+      if (!b) {
+        const hashIdx = key.lastIndexOf('#');
+        const cIdx = Number(key.slice(hashIdx + 1));
+        if (Number.isFinite(cIdx)) {
+          const z0 = cIdx * CHUNK_Z, z1 = z0 + CHUNK_Z;
+          if (z0 < this.changedMinZ) this.changedMinZ = z0;
+          if (z1 > this.changedMaxZ) this.changedMaxZ = z1;
+        }
+        recycle(cached.baseKey, cached.cap, cached.meshes);
         this.chunkCache.delete(key);
+      } else {
+        const sig = b.sigParts.join(';');
+        if (cached.sig !== sig) {
+          const z0 = b.chunk * CHUNK_Z, z1 = z0 + CHUNK_Z;
+          if (z0 < this.changedMinZ) this.changedMinZ = z0;
+          if (z1 > this.changedMaxZ) this.changedMaxZ = z1;
+          if (b.mats.length <= cached.cap) {
+            writeChunk(cached.meshes, this.prims.get(b.asset)!, b);
+            cached.sig = sig;
+          } else {
+            recycle(cached.baseKey, cached.cap, cached.meshes);
+            this.chunkCache.delete(key);
+          }
+        }
       }
     }
     this.meshes = [];
@@ -380,29 +440,45 @@ export class Fortress {
         for (const m of existing.meshes) this.meshes.push(m);
         continue;
       }
+      const z0 = b.chunk * CHUNK_Z, z1 = z0 + CHUNK_Z;
+      if (z0 < this.changedMinZ) this.changedMinZ = z0;
+      if (z1 > this.changedMaxZ) this.changedMaxZ = z1;
       const count = b.mats.length;
-      const idsArr = new Float32Array(b.ids);
+      const prims = this.prims.get(b.asset)!;
+      const sig = b.sigParts.join(';');
+      // Try to reuse a pooled chunk with sufficient capacity (zero WebGPU NodeBuilder compilation!)
+      const pool = this.chunkPool.get(b.baseKey);
+      let pickedIdx = -1;
+      if (pool) {
+        for (let i = 0; i < pool.length; i++) {
+          if (pool[i].cap >= count && (pickedIdx < 0 || pool[i].cap < pool[pickedIdx].cap)) pickedIdx = i;
+        }
+      }
+      if (pickedIdx >= 0 && pool) {
+        const reused = pool.splice(pickedIdx, 1)[0];
+        writeChunk(reused.meshes, prims, b);
+        for (const m of reused.meshes) this.meshes.push(m);
+        this.chunkCache.set(key, { baseKey: b.baseKey, cap: reused.cap, sig, meshes: reused.meshes });
+        continue;
+      }
+      const cap = Math.max(24, isEndless ? Math.ceil(count * 1.5) : count);
+      const idsArr = new Float32Array(cap);
       const created: InstancedMesh[] = [];
-      for (const pr of this.prims.get(b.asset)!) {
+      for (const pr of prims) {
         const geo = chunkGeometry(pr.geo, idsArr);
-        const mesh = new InstancedMesh(geo, this.material(pr, b.alabaster), count);
+        const mesh = new InstancedMesh(geo, this.material(pr, b.alabaster), cap);
         mesh.name = `${b.asset}:${pr.mat}${b.alabaster ? ':alabaster' : ''}`;
         // Draw after FrontSide WallMoss (renderOrder=0) so hardware Early-Z rejects wall stone hidden behind thick moss!
         mesh.renderOrder = 1;
-        mesh.count = count;
-        b.mats.forEach((m, i) => mesh.setMatrixAt(i, m));
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
-        mesh.computeBoundingBox();
-        if (b.cast && pr.casts) { mesh.layers.enable(LAYER_CASTER); mesh.layers.enable(LAYER_KIT); }
         this.group.add(mesh);
         this.meshes.push(mesh);
         created.push(mesh);
       }
-      this.chunkCache.set(key, { sig: b.sigParts.join(';'), meshes: created });
+      writeChunk(created, prims, b);
+      this.chunkCache.set(key, { baseKey: b.baseKey, cap, sig, meshes: created });
     }
     this.moss.sync(course, mossItems);
-    void m4;
+    void m4; void disposeChunkGeometry;
   }
 
   get drawables() { return this.meshes.length + this.moss.drawables; }

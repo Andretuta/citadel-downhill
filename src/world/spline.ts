@@ -33,7 +33,11 @@ export interface ElevationRecipe {
   grade?: number; y0?: number; upGrade?: number;
   /** Cosine crests added to the profile, so retaining walls follow them. */
   crests?: ReadonlyArray<{ z: number; height: number; len: number }>;
+  /** Periodic rolling alpine swells / blind brows (endless): y += sum(amp * sin(2*pi*d/wavelength + phase)). */
+  swells?: ReadonlyArray<{ amp: number; wavelength: number; phase?: number }>;
 }
+
+export interface MeanderWave { amp: number; wavelength: number; phase?: number }
 
 export interface LineRecipe {
   /** [z, x] knots for the riding line's centre (monotone cubic: flat at each apex). */
@@ -43,10 +47,10 @@ export interface LineRecipe {
   /** Hard clamp so weaves never leave the meadow or touch the wall guard. */
   clamp: readonly [number, number];
   /**
-   * A grand meander laid over the knots (endless): x += amp * cos(2 pi z / wavelength), so the line
-   * sweeps across the meadow in long S-curves. At z = 0 it sits on the apex of a bend.
+   * A grand meander laid over the knots (endless): x += sum(amp * cos(2 pi z / wavelength + phase)),
+   * so the line sweeps across the meadow in long organic S-curves.
    */
-  meander?: { amp: number; wavelength: number };
+  meander?: MeanderWave | ReadonlyArray<MeanderWave>;
 }
 
 export interface WallRecipe {
@@ -123,7 +127,20 @@ export class TrackSpine {
       this.elev = f;
     } else {
       const y0 = e.y0 ?? 300, g = e.grade ?? 0.09, up = e.upGrade ?? g;
-      this.elev = (d) => (d >= 0 ? y0 - g * d : y0 - up * d);
+      const sw = e.swells;
+      if (sw && sw.length) {
+        const terms = sw.map((w) => ({ a: w.amp, k: (Math.PI * 2) / w.wavelength, ph: w.phase ?? 0 }));
+        this.elev = (d) => {
+          let y = d >= 0 ? y0 - g * d : y0 - up * d;
+          for (let i = 0; i < terms.length; i++) {
+            const t = terms[i];
+            y += t.a * Math.sin(d * t.k + t.ph);
+          }
+          return y;
+        };
+      } else {
+        this.elev = (d) => (d >= 0 ? y0 - g * d : y0 - up * d);
+      }
     }
     const ln = recipe.line;
     if (ln.knots) {
@@ -135,8 +152,17 @@ export class TrackSpine {
       this.line = () => x;
     }
     if (ln.meander) {
-      const base = this.line, { amp, wavelength } = ln.meander, k = (Math.PI * 2) / wavelength;
-      this.line = (z) => base(z) + amp * Math.cos(z * k);
+      const base = this.line;
+      const list = Array.isArray(ln.meander) ? ln.meander : [ln.meander];
+      const terms = list.map((m) => ({ a: m.amp, k: (Math.PI * 2) / m.wavelength, ph: m.phase ?? 0 }));
+      this.line = (z) => {
+        let v = base(z);
+        for (let i = 0; i < terms.length; i++) {
+          const t = terms[i];
+          v += t.a * Math.cos(z * t.k + t.ph);
+        }
+        return v;
+      };
     }
     const sw = recipe.cliff.sweep;
     if (sw && sw.length > 1) {

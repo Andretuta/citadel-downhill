@@ -14,6 +14,7 @@ export class TerrainGPU {
     x0: uniform(0), z0: uniform(0), cell: uniform(1), nx: uniform(1), nz: uniform(1), rowLo: uniform(0), rowHi: uniform(1),
   };
   private version = -1;
+  private fullUploaded = false;
   readonly hf: Heightfield;
 
   constructor(hf: Heightfield) {
@@ -35,16 +36,73 @@ export class TerrainGPU {
     this.sync();
   }
 
-  sync() {
+  sync(renderer?: { backend?: unknown }) {
     const hf = this.hf;
     this.u.rowLo.value = hf.rowLo;
     this.u.rowHi.value = hf.rowHi;
     if (hf.version !== this.version) {
       this.version = hf.version;
+      const dLo = hf.dirtyLo, dHi = hf.dirtyHi;
+      hf.dirtyLo = 0;
+      hf.dirtyHi = 0;
+      if (this.fullUploaded && dHi > dLo && dHi - dLo < hf.nz && this.uploadRowsWebGPU(renderer, dLo, dHi)) {
+        return;
+      }
       this.heightTex.needsUpdate = true;
       this.ceilTex.needsUpdate = true;
       this.mapTex.needsUpdate = true;
+      this.fullUploaded = true;
     }
+  }
+
+  /**
+   * Partial WebGPU ring-buffer row upload: uploads only the 1-2 contiguous physical row strips
+   * covering world rows [r0, r1) (~100 KB instead of 12 MB per Endless streaming tick).
+   */
+  private uploadRowsWebGPU(renderer: { backend?: unknown } | undefined, r0: number, r1: number): boolean {
+    const backend = renderer?.backend as {
+      device?: GPUDevice;
+      get?: (t: unknown) => { texture?: GPUTexture; isDefaultTexture?: boolean } | undefined;
+    } | undefined;
+    const device = backend?.device;
+    const get = backend?.get;
+    if (!device || !get) return false;
+    const hData = get.call(backend, this.heightTex);
+    const cData = get.call(backend, this.ceilTex);
+    const mData = get.call(backend, this.mapTex);
+    if (
+      !hData?.texture || hData.isDefaultTexture ||
+      !cData?.texture || cData.isDefaultTexture ||
+      !mData?.texture || mData.isDefaultTexture
+    ) {
+      return false;
+    }
+    const hf = this.hf;
+    const nx = hf.nx, nz = hf.nz;
+    if (hData.texture.width !== nx || hData.texture.height !== nz) return false;
+    const count = Math.min(nz, r1 - r0);
+    const p0 = ((r0 % nz) + nz) % nz;
+    const first = Math.min(count, nz - p0);
+    const second = count - first;
+    const bytesPerRow = nx * 4;
+    const uploadBand = (tex: GPUTexture, data: ArrayBufferView, startRow: number, rows: number) => {
+      const byteOffset = data.byteOffset + startRow * bytesPerRow;
+      device.queue.writeTexture(
+        { texture: tex, mipLevel: 0, origin: { x: 0, y: startRow, z: 0 } },
+        data.buffer,
+        { offset: byteOffset, bytesPerRow, rowsPerImage: rows },
+        { width: nx, height: rows, depthOrArrayLayers: 1 },
+      );
+    };
+    uploadBand(hData.texture, hf.h, p0, first);
+    uploadBand(cData.texture, hf.ceil, p0, first);
+    uploadBand(mData.texture, hf.map, p0, first);
+    if (second > 0) {
+      uploadBand(hData.texture, hf.h, 0, second);
+      uploadBand(cData.texture, hf.ceil, 0, second);
+      uploadBand(mData.texture, hf.map, 0, second);
+    }
+    return true;
   }
 
   private coords = (xz: N) => {

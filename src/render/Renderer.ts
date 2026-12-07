@@ -187,7 +187,19 @@ export class GameView {
    */
   private updateWide(cam: Vector3) {
     const dx = cam.x - this.wideAt.x, dz = cam.z - this.wideAt.z;
-    if (this.wideBuild === this.fortress.builds && dx * dx + dz * dz < SHADOW.wideStep * SHADOW.wideStep) return;
+    const moved = !Number.isFinite(this.wideAt.x) || dx * dx + dz * dz >= SHADOW.wideStep * SHADOW.wideStep;
+    if (!moved) {
+      if (this.wideBuild === this.fortress.builds) return;
+      // Only force a wide redraw when streamed/pruned chunks overlap the wide shadow frustum
+      const half = Math.max(this.wide.halfWidth, SHADOW.wideHeight) + 80;
+      const wMinZ = this.wideAt.z - SHADOW.wideAhead - half;
+      const wMaxZ = this.wideAt.z - SHADOW.wideAhead + half;
+      const overlaps = this.fortress.changedMaxZ >= wMinZ && this.fortress.changedMinZ <= wMaxZ;
+      if (!overlaps) {
+        this.wideBuild = this.fortress.builds;
+        return;
+      }
+    }
     const z = cam.z - SHADOW.wideAhead;
     this.tmpWideCenter.set(WALL_X + WALL_THICK / 2, this.course.wallBase(z) + MERLON_H * 0.5, z);
     this.wide.fit(this.tmpWideCenter, SHADOW.wideDepth);
@@ -304,10 +316,11 @@ export class GameView {
     const { snap, time, dt } = p;
     const cam = this.director.cam;
     this.renderer.info.reset();
-    this.terrainGPU.sync();
+    this.terrainGPU.sync(this.renderer);
     this.fortress.moss.setEye(cam.position);
     this.fortress.sync(this.course);
-    if (!this.citadelBaked || Math.abs(this.citadel.group.position.z - this.citadelBakeZ) > 60) this.bakeCitadel();
+    // Citadel shadow map translates exactly in Endless (Game.slideCitadelShadow); only rebake initially or after huge drift
+    if (!this.citadelBaked || Math.abs(this.citadel.group.position.z - this.citadelBakeZ) > 20000) this.bakeCitadel();
     this.cit.matrix.value; // keep
     // uniforms
     skyUniforms.time.value = time;

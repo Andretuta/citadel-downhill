@@ -730,7 +730,7 @@ export const CAPE_SIM = {
 };
 
 export const ENDLESS = {
-  windowRows: 1536,
-  chunk: 64,
-  aheadRows: 900,
+  windowRows: 1280,
+  chunk: 8,
+  aheadRows: 640,
 };

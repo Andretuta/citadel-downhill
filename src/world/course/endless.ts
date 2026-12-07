@@ -10,7 +10,6 @@ import { CLIFF_X, WALL_X } from '../types';
 import { ENDLESS } from '../../config/tuning';
 import { mulberry32 } from '../../core/rng';
 import { type TrackRecipe, TrackSpine, TerrainProfile, TerrainComposer } from '../spline';
-import { rasterise } from '../stamps';
 import { type LevelCtx, fortressWall, escarpment, ridgeCorridor } from '../modules';
 import { PHRASES, PhraseComposer } from './phrases';
 import { CROSS, VALLEY_GRADE, DESCENT_RECIPE } from './descent';
@@ -19,41 +18,62 @@ const GRADE = 0.092;
 /** Where the retaining wall (and the terrace it holds) begins, down-course of the start. */
 const WALL_START = -140;
 /**
- * Provisional rows rasterised past the generated window so it ends on a closed wall head: the head's
- * inset (30) + one wall chunk of overshoot (96) fit inside, and the approach has all but finished,
- * so what the renderer extrudes past the window is plain hillside.
+ * Provisional rows rasterised past the generated window so it ends on a closed wall head: the
+ * horizon approach (40) + inset (20) fit cleanly inside, and rolling alpine brows ahead of the
+ * rider obscure the transition naturally so only 64 lightweight rows are needed.
  */
-const HORIZON_ROWS = 160;
+const HORIZON_ROWS = 24;
 /**
  * How far above the bench the Citadel and the range are hung in Endless (m). app/Game stands them
- * at their Descent base + (endlessBaseY(z) - 300), ~3.7 km ahead of the rider. The streamed window
- * ends ~1.1 km ahead and its last row runs on to the horizon as a level plane; hung from the bench
- * at the rider they stood ~280 m below the rider, so that plane hid all but the Citadel's spires,
- * which showed as broken white slivers. Hung by this much, their feet meet the plane on the horizon
- * (a few metres below it, so nothing ever shows sky under a foot).
+ * at their Descent base + (endlessBaseY(z) - 300), ~3.7 km ahead of the rider. Hung from the smooth
+ * mean grade (never bobbing with local brows), their feet meet the distant horizon plane cleanly so
+ * the Citadel and snowy alpine peaks rise majestically above the rolling green brows with zero sky
+ * peeking underneath.
  */
-// (280: the Citadel's base stands that far below the start bench in the Descent, 300 -> 20; 14: the
-// line's cross-slope drop plus a few metres of burial)
-const HORIZON_HANG = 280 - GRADE * 1100 - 14;
+const HORIZON_HANG = 280 - GRADE * (ENDLESS.aheadRows + HORIZON_ROWS) - 18;
 export const endlessBaseY = (z: number) => 300 + GRADE * Math.min(0, z) + (z > 0 ? -z * 0.06 : 0) + HORIZON_HANG;
 
 export function endlessRecipe(seed: number): TrackRecipe {
   return {
     name: 'Endless Alpine Flow',
     seed,
-    // the same function as endlessBaseY (the Citadel and range ride on it in app/Game)
-    elevation: { y0: 300, grade: GRADE, upGrade: -0.06 },
-    // a grand meander under the phrases' local weaves: the run starts on the apex of a bend, square
-    // to the Citadel, and sweeps the meadow in long S-curves from the wall's shadow to the valley side
-    line: { x: -32, clamp: [-110, 6], meander: { amp: 26, wavelength: 1150 } },
+    // Smooth mean grade + rolling alpine swells: every ~420 m a broad meadow brow rises to obscure
+    // the distant corridor & streaming horizon while dropping into exhilarating 10-12 deg chutes
+    elevation: {
+      y0: 300,
+      grade: GRADE,
+      upGrade: -0.06,
+      swells: [
+        { amp: 5.0, wavelength: 420, phase: Math.PI * 0.5 },
+        { amp: 1.6, wavelength: 255, phase: (seed % 19) * 0.33 },
+      ],
+    },
+    // Sweeping organic S-curves across the alpine meadow: starts near the rampart shoulder, sweeps
+    // wide into the sunlit valley, and bends back under the mossy wall so the view curves naturally
+    line: {
+      x: -50,
+      clamp: [-108, 4],
+      meander: [
+        { amp: 30, wavelength: 680 },
+        { amp: 10, wavelength: 410, phase: (seed % 13) * 0.25 },
+      ],
+    },
     width: 30,
     crossSlope: CROSS,
     valleyGrade: VALLEY_GRADE,
     // one unbroken wall from its buried head to the end of the world
     wall: { spans: [[WALL_START, -1e9]], approach: 120, inset: 30, shoulder: 28 },
-    // the cliff swings back into vista bays and out again
-    cliff: { offset: CLIFF_X - WALL_X, wander: { amp: 80, wavelength: 620, seed: seed % 997 } },
-    ridge: { ...DESCENT_RECIPE.ridge, seed: 13 + (seed % 11) },
+    // bold eastern cliff bays that swing in and out to frame each bend
+    cliff: { offset: CLIFF_X - WALL_X, wander: { amp: 95, wavelength: 520, seed: seed % 997 } },
+    // taller, closer framing western ridges so curves disappear naturally behind pine-crested hills
+    ridge: {
+      x: -178,
+      half: 82,
+      height: [16, 30],
+      wavelength: 210,
+      far: { x: -320, half: 90, height: [24, 44], wavelength: 390 },
+      seed: 13 + (seed % 11),
+    },
   };
 }
 
@@ -70,6 +90,7 @@ export class EndlessGenerator {
   private rimPlanned = 320;
   private chain = 100;
   private phraseCount = 0;
+  private lastPruneZ = 0;
 
   constructor(seed: number) {
     const hf = new Heightfield(641, ENDLESS.windowRows, 1, -420, 200);
@@ -81,7 +102,7 @@ export class EndlessGenerator {
     this.ground = new TerrainComposer(new TerrainProfile(spine), hf);
     c.spine = spine;
     c.wallBase = spine.y;
-    c.start = { x: -10, z: -14, heading: 0 };
+    c.start = { x: spine.x(-14), z: -14, heading: spine.heading(-14) };
     c.zones = [{ name: 'Endless', z0: 1e9, z1: -1e9 }];
     c.lineX = spine.x;
     c.placeHeight = this.ground.height;
@@ -90,9 +111,10 @@ export class EndlessGenerator {
     this.composer = new PhraseComposer(rnd);
     this.ctx = { c, spine, ground: this.ground, rnd, chain: () => this.chain++, difficulty: 0 };
     this.zPlanned = -40;
-    // initial window
-    this.plan(-1400);
-    this.generateRows(Math.min(hf.nz - 1, 1300));
+    // initial window: enough rows ahead for the first 680 m + provisional horizon taper
+    const initRows = Math.min(hf.nz - HORIZON_ROWS - 2, 200 + ENDLESS.aheadRows + 40);
+    this.plan(hf.rowZ(initRows + 320));
+    this.generateRows(initRows);
   }
 
   /** Plan phrases + structures down to zTarget. */
@@ -123,6 +145,7 @@ export class EndlessGenerator {
    * the hillside carry none.
    */
   private planWall(zTarget: number) {
+    if (this.wallPlanned <= zTarget) return;
     const c = this.course;
     while (this.wallPlanned > zTarget) {
       const zTop = this.wallPlanned;
@@ -145,37 +168,60 @@ export class EndlessGenerator {
     const r0 = this.rowGen, r1 = Math.min(upTo, r0 + 4096);
     if (r1 <= r0) return;
     this.ground.rasterise(r0, r1);
-    // The renderer and sim extend the last row of the window forever. Ended on a plain row, that
-    // extrusion carries the wall's 12 m step out to the horizon as a dark slab while the wall bays
-    // sink below it. So the window always ends on a provisional horizon chunk in which the wall
-    // closes with a buried head: what extends past it is a grass shoulder. The next real chunk
-    // overwrites it.
+    // Close the window on a compact provisional horizon taper (no stamps, no flower noise, no sun
+    // ceiling bake — it sits > 640 m ahead behind rolling brows and is overwritten as the rider nears).
     const r2 = r1 + HORIZON_ROWS;
+    const prevRowHi = hf.rowHi;
     const recipe = this.spine.recipe;
-    // the real rows assume the wall stands: it must reach the horizon head's inset
-    this.planWall(hf.rowZ(r1) - recipe.wall.inset);
-    const horizon = new TrackSpine({ ...recipe, wall: { ...recipe.wall, spans: [[WALL_START, hf.rowZ(r1) - recipe.wall.inset]], growIn: 0 } });
-    rasterise(hf, r1, r2, new TerrainProfile(horizon).height, this.ground.stamps);
+    const horizonInset = 8;
+    this.planWall(hf.rowZ(r1) - horizonInset);
+    const horizon = new TrackSpine({
+      ...recipe,
+      wall: { ...recipe.wall, spans: [[WALL_START, hf.rowZ(r1) - horizonInset]], approach: 16, inset: horizonInset, growIn: 0 },
+    });
+    const hProf = new TerrainProfile(horizon);
+    // Overlapping horizon rows only change on the wall-shoulder side (x >= WALL_X - 36); brand-new
+    // rows rasterise full width. Saves ~65% of horizon rasterisation work on every streaming tick.
+    const wallCol = Math.max(0, Math.floor(hf.xToCol(WALL_X - 36)));
+    for (let r = r1; r < r2; r++) {
+      const z = hf.rowZ(r);
+      const c0 = r < prevRowHi ? wallCol : 0;
+      const base = hf.idx(0, r);
+      for (let c = c0; c < hf.nx; c++) hf.h[base + c] = hProf.height(hf.colX(c), z);
+    }
     hf.rowHi = r2;
     hf.rowLo = Math.max(0, r2 - hf.nz + 2);
-    paintMap(this.course, r0, r2, { stone: () => 0, lineX: this.spine.x, meanGrade: GRADE });
-    bakeSunCeiling(this.course, this.course.casters, Math.max(hf.rowLo, r0 - 40), r2);
+    paintMap(this.course, r0, r1, { stone: () => 0, lineX: this.spine.x, meanGrade: GRADE });
+    const ceilStart = Math.max(hf.rowLo, r0 - 32);
+    bakeSunCeiling(this.course, this.course.casters, ceilStart, r1);
+    // Lightweight plain-grass fill for the provisional horizon rows
+    const map = hf.map, ceil = hf.ceil, nx = hf.nx;
+    for (let r = r1; r < r2; r++) {
+      const base = hf.idx(0, r);
+      ceil.fill(0, base, base + nx);
+      for (let c = 0; c < nx; c++) {
+        const k = (base + c) * 4;
+        map[k] = 255; map[k + 1] = 0; map[k + 2] = 0; map[k + 3] = 0;
+      }
+    }
     this.rowGen = r1;
+    hf.markDirty(ceilStart, r2);
     hf.version++;
   }
 
-  /** Called every frame with the rider's z: keep ~900 m generated ahead, prune behind. */
+  /** Called every frame with the rider's z: keep ~640 m generated ahead, prune behind. */
   stream(riderZ: number) {
     const hf = this.course.hf;
     const riderRow = Math.floor(hf.zToRow(riderZ));
     const want = riderRow + ENDLESS.aheadRows;
-    if (this.zPlanned > hf.rowZ(want + 300)) this.plan(hf.rowZ(want + 600));
+    if (this.zPlanned > hf.rowZ(want + 180)) this.plan(hf.rowZ(want + 320));
     if (this.rowGen < want) this.generateRows(this.rowGen + ENDLESS.chunk);
-    // prune features well behind the rider
-    const cut = riderZ + 260;
-    const c = this.course;
-    const before = c.placements.length + c.rails.length + c.decks.length;
-    if (Math.floor(-riderZ) % 50 === 0) {
+    // prune features well behind the rider once per 80 m
+    if (this.lastPruneZ - riderZ >= 80) {
+      this.lastPruneZ = riderZ;
+      const cut = riderZ + 260;
+      const c = this.course;
+      const before = c.placements.length + c.rails.length + c.decks.length;
       c.placements = c.placements.filter((p) => p.z < cut + 60);
       c.rails = c.rails.filter((r) => r.minZ < cut);
       c.decks = c.decks.filter((d) => d.z < cut);

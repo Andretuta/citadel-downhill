@@ -29,6 +29,14 @@ export function paintMap(course: Course, r0: number, r1: number, o: PaintOpts) {
       const stone = o.stone(x, z);
       let grass = 1 - stone;
       if (wall && x > WALL_X - 0.5 && x < WALL_X + WALL_THICK + 0.5) grass = 0;
+      // Fast path for far western ridges & cliff embankment where flower drifts & buttercup hints never read
+      if (stone === 0 && (x < -160 || x > WALL_X + 6)) {
+        m[k] = Math.round(grass * 255);
+        m[k + 1] = 0;
+        m[k + 2] = 0;
+        m[k + 3] = 0;
+        continue;
+      }
       // flowers: clumped drifts, densest along the fast line
       const clump = ss(0.52, 0.72, fbm(x / 14, z / 14, 3, 5));
       const line = 0.45 * Math.exp(-(((x - lx) / 10) ** 2)) * ss(0.35, 0.6, vnoise(x / 5, z / 5, 9));

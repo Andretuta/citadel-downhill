@@ -629,12 +629,12 @@ export class Game {
 
   /**
    * Endless: carry the Citadel's sun map along with the Citadel. Only the Citadel is drawn into it,
-   * so translating the light camera by the Citadel's offset is exact; it is redrawn every 50 m of
-   * drift only so the renderer's own 60 m refresh never fires against a translated map.
+   * so translating the light camera by the Citadel's offset is mathematically exact; rebake only
+   * if not yet baked or after extreme float-precision drift (> 15 km).
    */
   private slideCitadelShadow() {
     const v = this.view, p = v.citadel.group.position;
-    if (!this.citBake || Math.abs(p.z - this.citBake.pos.z) > 50) { this.rebakeCitadel(); return; }
+    if (!this.citBake || Math.abs(p.z - this.citBake.pos.z) > 15000) { this.rebakeCitadel(); return; }
     const b = this.citBake, c = v.cit;
     const dx = p.x - b.pos.x, dy = p.y - b.pos.y, dz = p.z - b.pos.z;
     c.matrix.value.multiplyMatrices(b.matrix, this.citShift.makeTranslation(-dx, -dy, -dz));
