@@ -1,6 +1,6 @@
 // Personal-best ghost: a pale lilac ground line and a small white silhouette with no cape.
 import {
-  Group, Mesh, CapsuleGeometry, TorusGeometry, MeshBasicNodeMaterial, BufferGeometry, Float32BufferAttribute, Line, LineBasicNodeMaterial, Vector3,
+  Group, Mesh, CapsuleGeometry, BoxGeometry, MeshBasicNodeMaterial, BufferGeometry, Float32BufferAttribute, Line, LineBasicNodeMaterial, Vector3,
 } from 'three/webgpu';
 import { float } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -18,10 +18,10 @@ export class Ghost {
   constructor() {
     const rider = new CapsuleGeometry(0.2, 0.75, 4, 8);
     rider.translate(0, 1.15, 0.1);
-    const w1 = new TorusGeometry(0.33, 0.03, 6, 20);
-    w1.rotateY(Math.PI / 2); w1.translate(0, 0.35, -0.52);
-    const w2 = w1.clone(); w2.translate(0, 0, 1.04);
-    const geo = mergeGeometries([rider, w1, w2].map((g) => g.toNonIndexed()));
+    rider.translate(0, -0.2, -0.1);
+    const board = new BoxGeometry(0.25, 0.03, 0.98);
+    board.translate(0, 0.1, 0);
+    const geo = mergeGeometries([rider, board].map((g) => g.toNonIndexed()));
     const m = new MeshBasicNodeMaterial();
     m.colorNode = col(FX.ghostBody);
     m.opacityNode = float(0.32);

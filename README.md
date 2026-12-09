@@ -1,6 +1,8 @@
 # Citadel Downhill
 
-A downhill bike game that runs in the browser on WebGPU. You ride a caped rider down an alpine meadow toward a white citadel, along a fortress wall under a cobalt cliff. You pump rollers, grind the ramparts and throw tricks off the crests.
+A downhill skateboarding game that runs in the browser on WebGPU. You ride a caped rider on an all-terrain longboard down an alpine meadow toward a white citadel, along a fortress wall under a cobalt cliff. You pump rollers, grind the ramparts and throw tricks off the crests.
+
+This is the skate branch of [Citadel Downhill](https://github.com/SunkenInTime/citadel-downhill), which is a bike game: the world, the shaders and the physics are its own, and the bicycle is replaced by a board built in code (`src/render/objects/RiderView.ts`) with a skater's stance on the same rig.
 
 **Play it at [bike.daracloud.uk](https://bike.daracloud.uk).**
 
@@ -14,13 +16,13 @@ The game is written in TypeScript on Three.js (`three/webgpu` with TSL node mate
 
 | Action | Keyboard | Gamepad |
 |---|---|---|
-| Pedal (in the air: nose down) | `W` / `↑` | RT |
+| Push (at speed: tuck; in the air: nose down) | `W` / `↑` | RT |
 | Brake (in the air: nose up) | `S` / `↓` | LT |
 | Steer and carve (on a rail: balance) | `A` `D` / `←` `→` | Left stick |
 | Power-slide (let go of brake to boost) | `S` + `A`/`D` | LT + left stick |
 | Hop (tap pops, hold preloads) | `Space` | A, or pull the right stick down and flick it up |
 | Crouch and pump, tuck on a rail | `Shift` | LB or B, or hold the right stick down |
-| Bike trick (+ direction: barspin, tailwhip, tabletop) | `E` | X |
+| Board trick (+ direction: shove-it, kickflip, method; alone: shifty) | `E` | X |
 | Spin or flip (+ direction: 360, backflip, frontflip) | `F` | Y |
 | Restart | `R` | View |
 | Back to the start gate | `Backspace` | D-pad left |

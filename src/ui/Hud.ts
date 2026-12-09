@@ -28,29 +28,29 @@ const caps = (list: Cap[]) => list.map(cap).join('');
 
 /** Title card rows: keyboard caps, pad caps, what it does, and the small print. */
 const CONTROLS: { k: Cap[]; p: Cap[]; what: string; sub?: string }[] = [
-  { k: ['k:W'], p: ['t:RT'], what: 'pedal', sub: 'air · nose down' },
+  { k: ['k:W'], p: ['t:RT'], what: 'push', sub: 'at speed · tuck · air · nose down' },
   { k: ['k:S'], p: ['t:LT'], what: 'brake', sub: 'air · nose up' },
   { k: ['k:A', 'k:D'], p: ['t:LS'], what: 'steer & carve', sub: 'on a rail · balance' },
   { k: ['k:S', '+', 'k:A/D'], p: ['t:LT', '+', 't:LS'], what: 'power-slide', sub: 'let go of S to boost' },
   { k: ['k:Space'], p: ['p:A'], what: 'hop', sub: 'tap pops · hold preloads · rail’s end: end pop' },
   { k: ['k:Shift'], p: ['t:LB'], what: 'crouch & pump', sub: 'air · dive · rail · tuck for speed' },
-  { k: ['k:E'], p: ['p:X'], what: 'bike trick', sub: '+ ←→ barspin · W tailwhip · S tabletop<br>alone x-up · on the ground: manual · on a rail: smith' },
+  { k: ['k:E'], p: ['p:X'], what: 'board trick', sub: '+ ←→ shove-it · W kickflip · S method<br>alone shifty · on the ground: manual · on a rail: smith' },
   { k: ['k:F'], p: ['p:Y'], what: 'spin & flip', sub: '+ ←→ 360 · S backflip · W frontflip<br>alone: banner · on a rail: switch' },
 ];
 const UTILITY: [Cap, string][] = [['k:C', 'camera'], ['k:R', 'restart'], ['k:H', 'hide hud'], ['k:Tab', 'controls']];
 
 /** The run-start strip: the eight things a new rider needs, one line. */
 const STRIP_KEYS: [Cap[], string][] = [
-  [['k:W'], 'pedal'], [['k:S'], 'brake'], [['k:A', 'k:D'], 'steer'], [['k:S', '+', 'k:A/D'], 'slide'],
+  [['k:W'], 'push'], [['k:S'], 'brake'], [['k:A', 'k:D'], 'steer'], [['k:S', '+', 'k:A/D'], 'slide'],
   [['k:Space'], 'hop'], [['k:Shift'], 'pump'], [['k:E'], 'trick'], [['k:F'], 'spin / flip'], [['k:Tab'], 'controls'],
 ];
 const STRIP_PAD: [Cap[], string][] = [
-  [['t:RT'], 'pedal'], [['t:LT'], 'brake'], [['t:LS'], 'steer'], [['t:LT', '+', 't:LS'], 'slide'],
+  [['t:RT'], 'push'], [['t:LT'], 'brake'], [['t:LS'], 'steer'], [['t:LT', '+', 't:LS'], 'slide'],
   [['p:A'], 'hop'], [['t:LB'], 'pump'], [['p:X'], 'trick'], [['p:Y'], 'spin / flip'],
 ];
 
 /** Prompts that, while the strip is up, light the strip's own key instead. */
-const PROMPT_CUE: Record<string, string> = { 'hold w to pedal': 'pedal', 'hold shift': 'pump' };
+const PROMPT_CUE: Record<string, string> = { 'hold w to push': 'push', 'hold shift': 'pump' };
 
 /** Seconds the run-start strip stays up at the least, and how long the rider must be moving. */
 const KEYS_MIN = 7;

@@ -73,6 +73,8 @@ const PAIRS: Record<string, Pair> = {
   Rider_HairCap: { lit: HAIR_CAP.lit, shade: HAIR_CAP.shade, wrap: 0.55, power: 1.25, rough: 0.62, spec: 0.3 },
   Rider_Boots: { lit: RIDER.bootLit, shade: RIDER.bootShade, grain: 0.8, bump: 1.2, wrap: 0.3, power: 1.5, rough: 0.53, spec: 1.6 },
   Bike_FrameCobalt: { lit: RIDER.frame, shade: RIDER.frameShade, wrap: 0.25, power: 1.4, rough: 0.3, spec: 2.4, edge: true },
+  // the board's deck: the frame's cobalt as painted wood, matt (a flat deck under the frame's lacquer blows out to white in the sun)
+  Board_Deck: { lit: RIDER.frame, shade: RIDER.frameShade, wrap: 0.3, power: 1.4, rough: 0.7, spec: 0.35 },
   Bike_TireGum: { lit: RIDER.tireGumLit, shade: RIDER.tireGumShade, grain: 0.7, bump: 1, wrap: 0.3, power: 1.4, rough: 0.68, spec: 0.6 },
   Bike_TireTread: { lit: RIDER.tread, shade: RIDER.trimShade, grain: 0.8, bump: 1, wrap: 0.3, power: 1.4, rough: 0.82, spec: 0.4 },
   Bike_MetalAlloy: { lit: RIDER.metalLit, shade: RIDER.metalShade, sky: 0.25, wrap: 0.2, power: 1.3, rough: 0.26, spec: 3.2, edge: true },

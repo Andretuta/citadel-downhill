@@ -112,8 +112,7 @@ export class AudioEngine {
     this.uiBus = bus(0.8);
 
     const L = this.loops;
-    L.freehub = new LoopVoice(ctx, this.bikeBus, { highpass: 120 });
-    L.chain = new LoopVoice(ctx, this.bikeBus, { highpass: 80 });
+    // (a skateboard has no chain and no freehub: those two voices are never made, and stay silent)
     // meadow grass is soft: its tyre and drift voices get a warm lowpass that the update steers
     L.tireGrass = new LoopVoice(ctx, this.bikeBus, { lowpass: 1000 });
     L.tireStone = new LoopVoice(ctx, this.bikeBus, { lowpass: 6000 });
@@ -125,7 +124,7 @@ export class AudioEngine {
     L.birds = new LoopVoice(ctx, this.worldBus, { lowpass: 9000 });
 
     this.ready = this.bank.load(ctx).then(() => {
-      for (const k in LOOP_SAMPLES) L[k as LoopKey]!.setBuffer(this.bank.pick(LOOP_SAMPLES[k as LoopKey]));
+      for (const k in LOOP_SAMPLES) L[k as LoopKey]?.setBuffer(this.bank.pick(LOOP_SAMPLES[k as LoopKey]));
     }).catch(() => {});
   }
 

@@ -46,7 +46,7 @@ export function setupShot(game: Game, name: string) {
   const inp = emptyInput();
   // rear-wheel ground contacts leading up to the still, [x, z, seconds ago, lean]: the furrow in the grass
   const track: [number, number, number, number][] = [];
-  const rear = (): [number, number] => [s.x + Math.sin(s.heading) * 0.52, s.z + Math.cos(s.heading) * 0.52];
+  const rear = (): [number, number] => [s.x - Math.sin(s.heading) * 0.62, s.z - Math.cos(s.heading) * 0.62];
   if (r.sim) {
     // ride into the kicker with the real physics and freeze at the apex
     let airborne = false;

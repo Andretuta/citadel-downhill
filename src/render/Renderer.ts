@@ -363,8 +363,9 @@ export class GameView {
     this.dyn.fit(center, SHADOW.dynamicDepth);
     this.dyn.render(this.renderer, this.scene, this.casterMat, this.casterCam);
     this.updateWide(cam.position);
-    // trail map: segment between the previous and current rear-wheel contact
-    const wheel = this.tmpWheel.set(snap.x, snap.y, snap.z).addScaledVector(fwd, -0.52);
+    // trail map: segment between the previous and current place of the board's nose (the grass is
+    // laid flat from there back, so the deck rides in its own corridor)
+    const wheel = this.tmpWheel.set(snap.x, snap.y, snap.z).addScaledVector(fwd, 0.62);
     if (this.prevWheel.distanceTo(wheel) > 5) this.prevWheel.copy(wheel);
     const push = grassPush(snap.speed, snap.lean);
     // a frozen still keeps the furrow it was given (see primeTrail); nothing new is stamped

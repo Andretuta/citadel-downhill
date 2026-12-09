@@ -1,31 +1,25 @@
-// Hero rider & bike: binds the SPEC rig nodes and drives them procedurally every frame.
-// The bike: wheels, cranks (the sim's phase pedalling, levelled coasting, the outside pedal dropped
-// through a corner), bars, suspension travel, the slide's yaw and the rampart's bank.
-// The rider is not bolted to the frame. One stance is blended from what the bike is doing (sat up
-// tall at a standstill, seated spin, sprint, attack position, crouch, hips off the back under the
-// brakes and down a chute, slide with a foot out, air, wall ride, tricks). In a corner the bike is
-// leaned under the rider: the hips slide to the outside, the pelvis and the spine roll back toward
-// upright (most at low speed, where the body's own lean also arrives a beat after the bike's), the
-// shoulders turn with the bars, the inside knee opens and the outside elbow lifts. Then the chest
-// comes down as far as the arms need to keep both hands on the grips, 2-bone IK takes legs to
-// pedals and arms to grips, ankles stay flat and the head stays level, looking through the turn.
-// A change of direction has weight (MOTION): the sim's lean is the tyres' line, and what is drawn
-// follows it in stages through second-order springs. Eyes, shoulders and bars go first, the bike
-// rolls over after them with its own inertia, the hips and the outside pedal arrive last, and the
-// rider goes light across the top and settles into the new side.
-// On a rail the bike tips with the sim's balance and the rider counter-balances it: chest and
-// hips thrown the other way, the high-side elbow and knee out. A Smith pivots the frame on its
-// rear tyre so the front wheel hangs off the coping and dips; a Feeble pivots on the front and
-// hangs the rear. The tyres (and the crank, kicked over) throw sparks back off the stone.
+// Hero rider & board: binds the SPEC rig nodes and drives them procedurally every frame.
+// The rig is the bike game's rider; the bicycle's own geometry is dropped and a downhill longboard
+// is built here in its place (deck, grip, two trucks). The sim is unchanged, so "the bike" below
+// still means the thing the sim moves: its frame is +x right, +y up off the wheels, +z back.
+// The rider stands sideways on the deck, regular (left foot forward, chest to the right): one
+// stance blended from what the board is doing. Standing tall at a standstill, knees bent at speed,
+// the downhill tuck (chest on the front thigh, hands behind the back) under the crouch or with W
+// held past pushing speed, the rear foot paddling the road below it, arms wide and standing up
+// into the wind under the brakes, knees up in the air. The pedal nodes of the rig are the feet's
+// places on the deck, so the legs' 2-bone IK, the sole plates and the flat ankles work as before.
+// A change of direction has weight (MOTION): the sim's lean is the wheels' line, and what is drawn
+// follows it in stages through second-order springs. The deck tips with the lean while the trucks
+// stay flat on the road and turn into the corner.
+// On a rail the board tips with the sim's balance and the rider counter-balances it. A Smith
+// pivots the board on its rear truck, a Feeble on the front. The trucks throw sparks off the stone.
 import {
-  Group, Object3D, Mesh, SkinnedMesh, Vector3, Quaternion, Matrix4, CircleGeometry, MeshBasicNodeMaterial, DoubleSide, Euler,
-  type Material, type Texture,
+  Group, Object3D, Mesh, SkinnedMesh, Vector3, Quaternion, Matrix4, Euler, Shape, ExtrudeGeometry, ShapeGeometry, CylinderGeometry, BoxGeometry,
+  Float32BufferAttribute, type BufferGeometry, type Material, type Texture,
 } from 'three/webgpu';
-import { uniform, vec4 } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { RiderSnapshot } from '../../sim/RiderState';
-import { RIDER } from '../../config/look';
-import { col } from '../tsl/palette';
 import { riderMaterialFor, riderUniforms } from '../materials/RiderMaterial';
 import { type SunMap, LAYER_CASTER } from '../tsl/sunVisibility';
 import type { BackField, CapeDrive } from '../../sim/cape/ClothSim';
@@ -39,10 +33,30 @@ const NODE_NAMES = [
 ] as const;
 type NodeName = (typeof NODE_NAMES)[number];
 
-const STEER_AXIS = new Vector3(0, 0.95105654, 0.309017).normalize();
+/** The bicycle's own meshes in the rig: not drawn. (The sole plates under the pedals stay: they are the boots' soles.) */
+const BIKE_PARTS = ['CrankGroupGeometry', 'PedalLeftGeometry', 'PedalRightGeometry', 'ForkGroupGeometry', 'FrontWheelGeometry', 'FrameGroupGeometry', 'RearWheelGeometry'];
+/**
+ * The board, in the bike's frame (m): a downhill longboard centred under the rig, on all-terrain
+ * wheels (the course is a meadow: the deck has to stand clear of the grass it lays flat).
+ */
+const BOARD = {
+  len: 0.98, width: 0.25,
+  /** Top of the deck, the wheels' radius, the trucks' place along the board (+-). */
+  deckY: 0.185, wheelR: 0.07, truckZ: 0.34,
+  /** Axle: the wheels' centres either side (they stand outside the deck, clear of it as it tips), and their width. */
+  wheelX: 0.158, wheelW: 0.062,
+  /** The point the board turns about in a shove-it or a kickflip. */
+  pivotY: 0.16,
+  /** Where the feet stand along the board: front (left), rear (right). */
+  footZ: [-0.27, 0.27] as const,
+  /** The trucks stay flat on the road up to this much lean (rad), and turn into the corner by this share of it. */
+  flat: 0.5, turn: 0.45,
+  /** A manual pivots on the rear truck: the sim pitches the board about its middle, this lifts it back onto the wheels (m). */
+  manualLift: 0.085,
+};
+/** Ankle joint from the ball of the foot (the rig's pedal spindle), and the sole's centre behind the ball. */
 const ANKLE_FROM_SPINDLE = new Vector3(0, 0.081, 0.08);
-const GRIP_IN_FORK_L = new Vector3(-0.277, 0.153, -0.078);
-const GRIP_IN_FORK_R = new Vector3(0.277, 0.153, -0.078);
+const SOLE_BACK = 0.025;
 const GRIP_IN_FOREARM_L = new Vector3(0.00439379, -0.08236206, -0.2655265);
 const GRIP_IN_FOREARM_R = new Vector3(-0.00439379, -0.08236206, -0.2655265);
 
@@ -50,23 +64,23 @@ const v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), v4 = new Vecto
 const v7 = new Vector3(), v8 = new Vector3(), v9 = new Vector3(), v10 = new Vector3();
 const q1 = new Quaternion(), q2 = new Quaternion(), q3 = new Quaternion(), q4 = new Quaternion(), q5 = new Quaternion(), q6 = new Quaternion();
 const e1 = new Euler();
-const X_AXIS = new Vector3(1, 0, 0);
+const X_AXIS = new Vector3(1, 0, 0), Y_AXIS = new Vector3(0, 1, 0);
+const q7 = new Quaternion();
+const v11 = new Vector3(), v12 = new Vector3();
 /** The spine's own long axis in the Torso bone's frame (lumbar joint to the base of the neck): twisting about it turns the shoulders without swinging the chest sideways. */
 const SPINE_AXIS = new Vector3(0, 0.26, -0.245).normalize();
-/** Crank angles with the pedals level: left foot forward, right foot forward (see the rest pose's crank arm). */
-const LEVEL_LEFT = -Math.atan2(0.164, 0.044), LEVEL_RIGHT = LEVEL_LEFT + Math.PI;
-/** Suspension travel the eye sees at full compression (m). */
+/** How far the legs soak a landing or a crouch that the eye sees (m). */
 const TRAVEL = 0.065;
 /** How far the neck will turn the head from where the body carries it (rad). */
-const NECK = 0.8;
+const NECK = 1.05;
 /**
  * The body in a corner (bike-body separation). Speeds in m/s, angles in radians, lengths in metres.
  * `sep` is the share of the bike's lean the rider stays out of: at 20 degrees of lean and walking
  * pace the bike is over 20 and the rider about 6.
  */
 const BODY = {
-  /** Share of the lean the rider stays out of, at `sepSpeed[0]` and below .. `sepSpeed[1]` and above. */
-  sep: [0.72, 0.36] as const,
+  /** Share of the lean the rider stays out of, at `sepSpeed[0]` and below .. `sepSpeed[1]` and above (a skater leans with the deck: it is the lean that turns it). */
+  sep: [0.3, 0.14] as const,
   sepSpeed: [4, 22] as const,
   /** Of that, how much is the pelvis rolling on the saddle; the rest is the spine bending sideways. */
   sepHips: 0.42,
@@ -145,6 +159,24 @@ const RAIL = {
   sparkTuck: 2.4,
   sparkLock: 0.3,
 };
+/** The stance on the board. Angles in radians, lengths in metres. */
+const STANCE = {
+  /** Hips' height over the road: standing tall .. the tuck. */
+  hipY: [1.07, 0.67] as const,
+  /** Which way the hips face in the bike's frame (- = chest to the right): side-on, the tuck, pushing. */
+  side: -1.0, tuck: -0.55, push: -0.3,
+  /** Shoulders opened back toward the road. */
+  twist: 0.3,
+  /** What stands the bike rig's forward-leaning pelvis and spine upright. */
+  up: [0.5, 0.25] as const,
+  /** The feet's turn from straight ahead, side-on .. tuck: front, rear. */
+  footF: [-0.95, -0.45] as const,
+  footR: [-1.35, -0.8] as const,
+  /** Pushing: the rear foot's place beside the board, its stroke along the road (centre, half-length) and its lift coming forward. */
+  pushX: 0.2, stroke: [0.05, 0.17] as const, lift: 0.16,
+  /** How far the feet come up off the deck in a kickflip or a shove-it. */
+  clear: 0.26,
+};
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 /** |x| with its corner rounded off over `e` (and still 1 at 1): a signed blend built on it has no kink through zero. */
 const soft = (x: number, e = 0.35) => (Math.sqrt(x * x + e * e) - e) / (Math.sqrt(1 + e * e) - e);
@@ -179,6 +211,59 @@ function springTo(sp: Spring, target: number, omega: number, zeta: number, dt: n
 const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
 const sm = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+/** The longboard: a deck with grip tape and two trucks, in the rider kit's own materials. */
+function buildBoard(dyn: SunMap) {
+  // (the kit's materials read baked AO from the vertex colour: none here)
+  const lit = <G extends BufferGeometry>(g: G) => { g.setAttribute('color', new Float32BufferAttribute(new Float32Array(g.getAttribute('position').count * 4).fill(1), 4)); return g; };
+  const group = new Group();
+  group.name = 'Board';
+  group.position.y = BOARD.pivotY;
+  const meshes: Mesh[] = [];
+  const add = (parent: Object3D, g: BufferGeometry, mat: string, cast = false) => {
+    const m = new Mesh(lit(g), riderMaterialFor(mat, dyn));
+    if (cast) m.layers.enable(LAYER_CASTER);
+    m.frustumCulled = false;
+    m.renderOrder = -5;
+    parent.add(m);
+    meshes.push(m);
+    return m;
+  };
+  // deck outline, nose toward +y here (it is laid flat below): a blunt nose, a waist, a narrower tail
+  const W = BOARD.width / 2, L = BOARD.len / 2;
+  const outline = (k: number) => {
+    const s = new Shape();
+    s.moveTo(-W * 0.72 * k, (-L + 0.07) * k);
+    s.quadraticCurveTo(-W * 0.7 * k, -L * k, 0, -L * k);
+    s.quadraticCurveTo(W * 0.7 * k, -L * k, W * 0.72 * k, (-L + 0.07) * k);
+    s.quadraticCurveTo(W * 1.02 * k, -L * 0.3 * k, W * k, 0.08 * k);
+    s.quadraticCurveTo(W * k, (L - 0.09) * k, W * 0.5 * k, (L - 0.015) * k);
+    s.quadraticCurveTo(0, (L + 0.012) * k, -W * 0.5 * k, (L - 0.015) * k);
+    s.quadraticCurveTo(-W * k, (L - 0.09) * k, -W * k, 0.08 * k);
+    s.quadraticCurveTo(-W * 1.02 * k, -L * 0.3 * k, -W * 0.72 * k, (-L + 0.07) * k);
+    return s;
+  };
+  const top = BOARD.deckY - BOARD.pivotY;
+  const deck = new ExtrudeGeometry(outline(1), { depth: 0.01, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.004, bevelSegments: 2, curveSegments: 10 });
+  deck.rotateX(-Math.PI / 2).translate(0, top - 0.013, 0);
+  add(group, deck, 'Board_Deck', true);
+  const grip = new ShapeGeometry(outline(0.95), 10);
+  grip.rotateX(-Math.PI / 2).translate(0, top + 0.0015, 0);
+  add(group, grip, 'Bike_DarkTrim');
+  const truck = (z: number) => {
+    const t = new Group();
+    t.position.set(0, BOARD.wheelR - BOARD.pivotY, z);
+    const rise = top - 0.016 - (BOARD.wheelR - BOARD.pivotY);
+    add(t, mergeGeometries([
+      new CylinderGeometry(0.013, 0.013, BOARD.wheelX * 2, 8).rotateZ(Math.PI / 2),
+      new BoxGeometry(0.07, rise, 0.05).translate(0, rise / 2, 0),
+    ].map((g) => g.toNonIndexed()))!, 'Bike_MetalAlloy');
+    add(t, mergeGeometries([-1, 1].map((sg) => new CylinderGeometry(BOARD.wheelR, BOARD.wheelR, BOARD.wheelW, 20).rotateZ(Math.PI / 2).translate(sg * BOARD.wheelX, 0, 0)))!, 'Bike_TireGum');
+    group.add(t);
+    return t;
+  };
+  return { group, front: truck(-BOARD.truckZ), rear: truck(BOARD.truckZ), meshes };
+}
+
 export interface RiderExtras {
   bail: number;
   glide: number;
@@ -195,8 +280,7 @@ export class RiderView {
   private rest = new Map<Object3D, { p: Vector3; q: Quaternion }>();
   private bob = 0;
   private bobV = 0;
-  readonly spokeAlpha = uniform(0);
-  private discs: Mesh[] = [];
+  private board: ReturnType<typeof buildBoard> | null = null;
   readonly meshes: Mesh[] = [];
   /** Dorsal surfaces of the torso and hips, sampled from the skinned kit in each bone's frame. */
   private backs: { bone: Object3D; field: BackField }[] = [];
@@ -211,9 +295,6 @@ export class RiderView {
   private pedK = 0;
   private driftK = 0;
   private manK = 0;
-  /** The crank as drawn, and its offset from the sim's pedal phase. */
-  private crank = LEVEL_LEFT;
-  private crankOff = 0;
   /** Fractional wall-ride dust carried between frames. */
   private dust = 0;
   /** Smoothed tyre contact on the wall, and whether the tyres were on stone last frame. */
@@ -242,7 +323,7 @@ export class RiderView {
   /** Shoulder-to-grip length of a straight arm (m), from the rig. */
   private armLen = 0.63;
   /** Where the axles are along the bike (m, + = back from the bike's origin), from the rig. */
-  private axle = { rear: 0.52, front: -0.55 };
+  private axle = { rear: BOARD.truckZ, front: -BOARD.truckZ };
   /** Last pose, for verification: world roll of bike / hips / chest (rad, + = right), arm stretch (1 = straight), hips' offset in the bike. */
   readonly last = {
     bikeRoll: 0, hipRoll: 0, chestRoll: 0, chestPitch: 0, headRoll: 0, armL: 0, armR: 0, hipX: 0, hipY: 0, hipZ: 0, handGap: 0,
@@ -262,6 +343,7 @@ export class RiderView {
     const scene = gltf.scene;
     scene.position.y = -0.75;
     this.trickPivot.add(scene);
+    for (const name of BIKE_PARTS) scene.getObjectByName(name)?.removeFromParent();
     const mats = new Map<string, Material>();
     scene.traverse((o) => {
       if ((NODE_NAMES as readonly string[]).includes(o.name)) this.n[o.name as NodeName] = o;
@@ -289,6 +371,12 @@ export class RiderView {
         if ((m as SkinnedMesh).isSkinnedMesh) (m as SkinnedMesh).frustumCulled = false;
       }
     });
+    // the wheel nodes stay as the trucks' places (grind pivots, sparks and dust come off them)
+    if (this.n.RearWheel) this.n.RearWheel.position.z = BOARD.truckZ;
+    if (this.n.FrontWheel && this.n.ForkGroup) this.n.FrontWheel.position.z = -BOARD.truckZ - this.n.ForkGroup.position.z;
+    this.board = buildBoard(dyn);
+    (this.n.BikeRoot ?? scene).add(this.board.group);
+    this.meshes.push(...this.board.meshes);
     this.soles.L = scene.getObjectByName('BootLGeometry') ?? null;
     this.soles.R = scene.getObjectByName('BootRGeometry') ?? null;
     for (const o of [...Object.values(this.n), this.soles.L, this.soles.R]) if (o) this.rest.set(o, { p: o.position.clone(), q: o.quaternion.clone() });
@@ -301,22 +389,6 @@ export class RiderView {
     // (the rig stands at the origin, unturned, while it is being bound)
     if (this.n.RearWheel && this.n.FrontWheel) { this.axle.rear = this.n.RearWheel.getWorldPosition(v1).z; this.axle.front = this.n.FrontWheel.getWorldPosition(v1).z; }
     this.buildBackFields(scene);
-    // speed discs (spokes blur into a 20% disc above 12 m/s)
-    const dm = new MeshBasicNodeMaterial();
-    dm.colorNode = col(RIDER.metalLit);
-    dm.opacityNode = this.spokeAlpha;
-    dm.transparent = true;
-    dm.depthWrite = false;
-    dm.side = DoubleSide;
-    for (const w of ['FrontWheel', 'RearWheel'] as const) {
-      const wheel = this.n[w];
-      if (!wheel) continue;
-      const disc = new Mesh(new CircleGeometry(0.3, 32), dm);
-      disc.rotation.y = Math.PI / 2;
-      wheel.add(disc);
-      this.discs.push(disc);
-    }
-    void vec4;
   }
 
   private reset() {
@@ -428,21 +500,8 @@ export class RiderView {
       const up = n[`UpperArm${side}`], fa = n[`Forearm${side}`];
       if (up && fa) cap(up.getWorldPosition(v1), fa.getWorldPosition(v2), 0.055);
     }
-    if (n.FrameGroup) cap(n.FrameGroup.localToWorld(v1.set(0, 0.95, 0.2)), n.FrameGroup.localToWorld(v2.set(0, 0.95, 0.54)), 0.075);
     d.capsuleCount = nc;
-    let ne = 0;
-    if (n.RearWheel) {
-      const e = m.copy(n.RearWheel.matrixWorld).elements;
-      const lx = Math.hypot(e[0], e[1], e[2]) || 1;
-      // the wheel spins about its own X: only that axis matters, build the other two from the bike
-      const ax = v3.set(e[0] / lx, e[1] / lx, e[2] / lx);
-      const up = v4.set(0, 1, 0).applyQuaternion(this.root.quaternion);
-      const fw = v5.copy(ax).cross(up).normalize();
-      const u2 = v6.copy(fw).cross(ax).normalize();
-      d.ellipsoids.set([e[12], e[13], e[14], ax.x, ax.y, ax.z, u2.x, u2.y, u2.z, fw.x, fw.y, fw.z, 0.07, 0.37, 0.37], 0);
-      ne = 1;
-    }
-    d.ellipsoidCount = ne;
+    d.ellipsoidCount = 0;
     // collar: behind and above the shoulder line in the torso frame, and never inside the back
     const torso = n.Torso;
     const names = ['CapeAnchorLeft', 'CapeAnchorCenter', 'CapeAnchorRight'] as const;
@@ -507,31 +566,6 @@ export class RiderView {
     o.parent!.getWorldQuaternion(q2).invert();
     o.quaternion.copy(q2.multiply(qw));
     o.updateMatrixWorld(true);
-  }
-
-  /**
-   * The crank the eye sees. Pedalling, it is the sim's phase. Coasting, a rider levels the pedals
-   * (the nearer foot forward); through a corner the outside pedal drops with the lean and carries
-   * the weight, all the way down in a slide.
-   */
-  private crankAngle(s: RiderSnapshot, k: (rate: number) => number, carve: number) {
-    if (s.pedal > 0.5) {
-      this.crankOff += -this.crankOff * k(7);
-      this.crank = s.pedalPhase + this.crankOff;
-      return this.crank;
-    }
-    let target: number;
-    if (s.drift > 0.5 && Math.abs(s.driftAngle) > 0.12) target = s.driftAngle > 0 ? 0 : Math.PI; // outside pedal down
-    else {
-      const a = wrap(LEVEL_LEFT - this.crank), b = wrap(LEVEL_RIGHT - this.crank);
-      target = this.crank + (Math.abs(a) <= Math.abs(b) ? a : b);
-      // (crank 0 is the left pedal at the bottom: the outside one in a right-hander)
-      const drop = sm(BODY.pedalLean[0], BODY.pedalLean[1], Math.abs(carve)) * BODY.pedalDrop;
-      if (drop > 0) target += wrap((carve > 0 ? 0 : Math.PI) - target) * drop;
-    }
-    this.crank += wrap(target - this.crank) * k(8);
-    this.crankOff = wrap(this.crank - s.pedalPhase);
-    return this.crank;
   }
 
   pose(s: RiderSnapshot, x: RiderExtras, dt: number) {
@@ -603,7 +637,7 @@ export class RiderView {
     // (the kick's pivot wheel stays where it was: on the rail's line, at the rail's height)
     r.position.set(
       s.x - pf * Math.sin(s.heading) + pf * Math.sin(slip) + s.wallFace + kickZ * (Math.sin(slip) - Math.sin(slip - kickYaw)),
-      s.y + hop * RAIL.hop + knock * RAIL.knock - Math.abs(kickZ) * Math.sin(dip),
+      s.y + hop * RAIL.hop + knock * RAIL.knock - Math.abs(kickZ) * Math.sin(dip) + this.manK * BOARD.manualLift,
       s.z - pf * Math.cos(s.heading) + pf * Math.cos(slip) + kickZ * (Math.cos(slip) - Math.cos(slip - kickYaw)),
     );
     // Roll about the tyres' contact line. Leaning into a turn tips the top of the bike toward the
@@ -622,9 +656,7 @@ export class RiderView {
       'YXZ',
     );
     if (x.bail > 0) this.trickPivot.rotation.set(x.bail * 7, x.bail * 2, x.bail * 5);
-    this.spokeAlpha.value = Math.min(0.2, Math.max(0, (s.speed - 10) / 10) * 0.2);
     riderUniforms.speed.value = s.speed;
-    for (const d of this.discs) d.visible = this.spokeAlpha.value > 0.002;
     const last = this.last;
     last.look = lookLean; last.shoulder = shoulder; last.bars = bars; last.roll = roll; last.hip = hip; last.light = light - settle;
     last.railYaw = railYaw; last.railHop = hop * RAIL.hop; last.sparks = 0;
@@ -644,170 +676,107 @@ export class RiderView {
     this.reset();
     const n = this.n;
 
-    // ---- bike
-    // suspension: the frame sinks onto its wheels under a crouch or a landing and tops out in the air
+    // ---- board: the deck tips with the lean (it is the root's roll) while the trucks stay flat on
+    // the road and turn into the corner. A shove-it spins it under the feet, a kickflip rolls it.
     const sq = Math.max(-0.5, Math.min(1.25, s.squash));
-    const drop = sq * TRAVEL;
-    if (n.FrameGroup) n.FrameGroup.position.y -= drop;
-    if (n.RearWheel) n.RearWheel.position.y += drop;
-    if (n.FrontWheel) n.FrontWheel.position.y += drop * 1.15;
-    n.FrontWheel?.rotateX(-s.wheelSpin);
-    n.RearWheel?.rotateX(-s.wheelSpin);
-    const crank = this.crankAngle(s, k, hip * (1 - this.airK) * (1 - grind));
-    n.CrankGroup?.rotateX(-crank);
-    n.PedalLeft?.rotateX(crank);
-    n.PedalRight?.rotateX(crank);
-    // steering (the sim's bars: path curvature, the shown steer command and the counter-steer flick)
-    // + barspin / x-up; in a slide the fork counter-steers back toward the travel direction (a
-    // positive turn about the steer axis points the front wheel left, toward +heading)
-    const counter = s.driftAngle * DRIFT.forkFollow;
-    // (and tap round and back through a rail switch)
-    if (n.ForkGroup) n.ForkGroup.quaternion.multiply(q1.setFromAxisAngle(STEER_AXIS, bars + s.trickFork + counter - whip * 0.3 + hop * RAIL.barTap));
-    // tailwhip: frame spins about the head tube (approximate about vertical through the fork)
-    if (n.FrameGroup && Math.abs(s.trickFrame) > 1e-3) {
-      const pivot = v1.set(0, 0.6, -0.35);
-      n.FrameGroup.position.sub(pivot).applyAxisAngle(STEER_AXIS, s.trickFrame).add(pivot);
-      n.FrameGroup.quaternion.premultiply(q1.setFromAxisAngle(STEER_AXIS, s.trickFrame));
-      if (n.ForkGroup) n.ForkGroup.quaternion.premultiply(q1.setFromAxisAngle(STEER_AXIS, -s.trickFrame));
+    const feetOff = Math.max(s.trickFeet, s.trickHands);
+    const b = this.board;
+    if (b) {
+      b.group.rotation.set(0, s.trickFork, s.trickFrame);
+      b.group.position.y = BOARD.pivotY + 0.1 * feetOff;
+      const flat = Math.max(-BOARD.flat, Math.min(BOARD.flat, carve)) * (1 - this.airK);
+      b.front.rotation.set(0, -flat * BOARD.turn, flat);
+      b.rear.rotation.set(0, flat * BOARD.turn, flat);
     }
 
-    // ---- rider: one stance blended from what the bike is doing (offsets in the bike's frame:
-    // +x right, +y up off the tyres, +z back)
+    // ---- rider: one stance blended from what the board is doing (offsets in the bike's frame:
+    // +x right, +y up off the wheels, +z back)
     const tuck = s.tuck;
-    const sprint = this.pedK * (1 - sm(7, 14, speed)); // out of the saddle, stamping off the line
-    const stand = (1 - this.pedK) * (1 - this.manK); // coasting
     const air = this.airK * (1 - wall);
     const curl = s.trickCurl;
     const slide = this.driftK;
-    const inside = Math.sign(s.driftAngle) || 1; // + = sliding through a right-hander
     const brake = this.brakeK * (1 - slide);
-    const chute = this.chuteK * (1 - this.manK);
-    // how athletic the neutral stance is: sat up tall at a standstill, the attack position at speed
-    const go = Math.max(sm(3.5, 15, speed), tuck, chute, air, wall, slide, curl, grind);
-    // the rider soaks vertical acceleration through knees and elbows
+    const ground = (1 - this.airK) * (1 - wall) * (1 - slide) * (1 - grind);
+    const stay = 1 - this.airK;
+    // W below pushing speed paddles the road with the rear foot; past it there is nothing left to
+    // push against and W is the tuck
+    const quick = sm(10, 15, speed);
+    const push = this.pedK * (1 - quick) * ground;
+    const aero = Math.max(tuck, this.pedK * quick * ground);
+    const phase = s.pedalPhase;
+    const go = Math.max(sm(3.5, 15, speed), aero, air, wall, slide, curl, grind);
+    // the rider soaks vertical acceleration through the knees
     const target = Math.max(-0.07, Math.min(0.05, -x.verticalAccel * 0.003));
     this.bobV += ((target - this.bob) * 90 - this.bobV * 14) * Math.min(dt, 0.05);
     this.bob += this.bobV * Math.min(dt, 0.05);
-    // (the legs hold the hips still over a rail's stone joints while the bike knocks under them)
-    let px = 0, py = this.bob - knock * RAIL.knock, pz = 0;
-    // `torsoPitch` is a hinge at the hips (- = chest forward and down); `spine` bends the back
-    // itself (+ = straightened and stacked up tall, - = rounded)
-    let torsoPitch = 0, torsoRoll = 0, torsoYaw = 0, hipRoll = 0, spine = 0, twist = 0;
-    // coasting slowly: on the saddle, back tall and easy, arms long
-    torsoPitch += 0.13 * stand * (1 - go); spine += 0.1 * stand * (1 - go);
-    // coasting at speed, the attack position: off the saddle, hips back, a flat back hinged forward
-    // at the hips, elbows and knees ready
-    py -= 0.005 * stand * go; pz += 0.07 * stand * go; torsoPitch -= 0.26 * stand * go;
-    // pedalling hard in the saddle: hinged forward over the bars
-    torsoPitch -= 0.1 * this.pedK * (1 - sprint) * sm(8, 20, speed);
-    // spun out at speed (the legs still turning past where they can add anything): low over the
-    // bars and a touch back, the same flat back as the attack position it replaces
-    pz += 0.05 * this.pedK * sm(22, 30, speed); torsoPitch -= 0.15 * this.pedK * sm(22, 30, speed);
-    // sprint: forward over the bars, the bike rocking under the stroke
-    const rock = Math.sin(crank) * sprint;
-    py += 0.06 * sprint; pz -= 0.08 * sprint; torsoPitch -= 0.18 * sprint; px += 0.035 * rock; hipRoll += 0.07 * rock;
-    // crouch (attack stance, pump, preload): hips back and low, chest to the bars
-    py -= 0.09 * tuck; pz += 0.1 * tuck; torsoPitch -= 0.3 * tuck;
-    // the suspension's travel reaches the rider too
-    py -= drop + 0.045 * Math.max(0, sq) - 0.03 * Math.min(0, sq);
-    torsoPitch -= 0.08 * Math.max(0, sq - tuck * 0.6);
-    // air: the bike floats up under the rider
-    py -= 0.03 * air; pz += 0.04 * air; torsoPitch -= 0.06 * air;
-    // spins and flips: curled in tight
-    py -= 0.07 * curl; pz += 0.03 * curl; torsoPitch -= 0.25 * curl;
-    // slide: weight back and low, shoulders squared to the line
-    py -= 0.03 * slide; pz += 0.05 * slide; px -= 0.03 * inside * slide; torsoPitch -= 0.06 * slide;
-    torsoYaw += s.driftAngle * 0.3;
-    // manual: hips behind the saddle, arms long
-    py -= 0.03 * this.manK; pz += 0.2 * this.manK; torsoPitch += 0.2 * this.manK;
-    // hard on the brakes: hips off the back of the saddle and low, heels down, arms long; the chest
-    // follows them down (the reach below), so the back stays flat
-    py -= 0.085 * brake; pz += 0.25 * brake; torsoPitch -= 0.1 * brake;
-    // a steep chute: the same shift, to stay over the pedals as the bike noses down
-    py -= 0.04 * chute; pz += 0.19 * chute; torsoPitch += 0.06 * chute;
-    // cornering: lean the bike, not the body. The hips slide to the outside and the pelvis rolls
-    // back toward upright on the saddle, the spine bends the rest of the way, so the bike is seen
-    // to lean under a rider who stays over the tyres. Most of it at low speed; a slide keeps the
-    // old, tighter share (its own pose has the foot out).
-    // On a rail the share is over 1: the bike tips with the balance and the rider goes past
-    // upright the other way to hold it.
-    const sep = mix(mix(BODY.sep[0], BODY.sep[1], fast), RAIL.counter, grind);
-    // (the lean each takes in the bike's frame: how far it is rolled back from the bike's own.
-    // The pelvis goes by the hips, which trail the bike; the chest's line by the shoulders, which
-    // lead it, and the spine bends between the two)
-    const stay = 1 - this.airK;
-    const hipBack = (carve - hip * (1 - sep)) * stay * BODY.sepHips;
-    const chestBack = (carve - shoulder * (1 - sep)) * stay;
-    hipRoll += mix(hipBack, carve * 0.22, Math.max(slide, this.airK));
-    torsoRoll += (chestBack - hipBack) * BODY.spineGain * (1 - slide);
-    px -= Math.sin(hip) * mix(mix(mix(BODY.hipOut[0], BODY.hipOut[1], fast), RAIL.hipOut, grind), 0.05, Math.max(slide, this.airK));
+    // how deep the knees are bent: 0 standing tall .. 1 the tuck. The front knee takes the weight
+    // through each push; standing up into the wind is the brake; a landing folds them further.
+    let crouch = Math.max(mix(0.1, 0.34, go), aero, 0.45 * air, 0.85 * curl, 0.6 * slide, 0.5 * grind, 0.45 * wall, 0.5 * this.chuteK, 0.3 * this.manK, push * (0.44 + 0.14 * Math.sin(phase)));
+    crouch = mix(crouch, 0.06, brake);
+    crouch = Math.max(0, Math.min(1.05, crouch + 0.35 * Math.max(0, sq) + 0.15 * Math.min(0, sq)));
+    // the chest folds forward over the knees as they bend (from upright, in the body's own frame)
+    const bend = 0.1 + 1.05 * Math.pow(crouch, 1.2);
+    // which way the hips face: side-on cruising, opened toward the road in the tuck, square to it
+    // pushing; held to the line while the board is slid or kicked across it
+    const psi = mix(mix(STANCE.side, STANCE.tuck, aero), STANCE.push, push) + s.driftAngle * 0.3 + railYaw * RAIL.square * grind + whip * PHYS.whipYaw * 0.55;
+    const twist = STANCE.twist * (1 - 0.5 * aero) * (1 - push) + twistBars - gb * RAIL.twist;
+    // (the legs hold the hips still over a rail's stone joints while the board knocks under them)
+    let hy = mix(STANCE.hipY[0], STANCE.hipY[1], crouch) + this.bob - knock * RAIL.knock - sq * TRAVEL * 0.5;
+    // the hips sit back off the board's line as the chest goes forward over it
+    const back = 0.02 + 0.16 * crouch;
+    let px = Math.sin(psi) * back, pz = Math.cos(psi) * back;
+    // pushing: the weight is on the front foot. Manual: over the tail. Brakes: a touch back.
+    pz += BOARD.footZ[0] * 0.55 * push + 0.17 * this.manK + 0.04 * brake; px += 0.03 * push;
+    // wall ride: hips shifted up the wall (+x is the sky there); off the stone round a turret and
+    // in the kick-out the legs are long; a rail switch's hop brings the board up under the rider
+    hy += 0.05 * wall + 0.05 * float + 0.05 * kick - 0.05 * hop * grind; px += 0.08 * wall;
     // light across the top of a change of direction, then down into the new side
-    py += (MOTION.light * light - MOTION.settle * settle) * stay; torsoPitch -= MOTION.settlePitch * settle * stay;
-    // the shoulders turn with the bars, and a touch ahead of them with the hands at low speed: the
-    // outside shoulder comes forward and down into the turn
-    const ground = (1 - this.airK) * (1 - wall) * (1 - slide) * (1 - grind);
-    twist += twistBars;
-    // rail: low over the bike, knees bent; the chest held to the line while the frame is kicked
-    // across it, the shoulders turned against the balance
-    py -= RAIL.crouch[0] * grind * (1 - 0.6 * tuck); pz += RAIL.crouch[1] * grind; torsoPitch -= RAIL.crouch[2] * grind * (1 - 0.5 * tuck);
-    torsoYaw += railYaw * RAIL.square * grind;
-    twist -= gb * RAIL.twist;
-    // the hop of a rail switch: the bike comes up under the rider, who stretches out of it on the way down
-    py -= 0.05 * hop * grind; torsoPitch += 0.07 * flick * grind;
-    // air whip: the bike is thrown out sideways, the shoulders stay with the line
-    torsoYaw += whip * PHYS.whipYaw * 0.55;
-    hipRoll += whip * PHYS.whipRoll * 0.5;
-    // wall ride: standing off the saddle on level pedals, hips shifted up the wall (+x is the sky
-    // there), chest low over the bars, elbows out
-    py += 0.09 * wall; px += 0.08 * wall; pz -= 0.06 * wall;
-    torsoPitch -= 0.2 * wall; hipRoll -= 0.2 * wall; torsoRoll -= 0.12 * wall;
-    // off the stone round a turret: legs long, the bike let run out from under the rider
-    py += 0.05 * float; torsoPitch += 0.08 * float;
-    // kick-out: the rider throws the bike off the face
-    py += 0.05 * kick; torsoPitch += 0.12 * kick;
-    // tabletop: the bike is laid flat, the rider stays over it
-    hipRoll += s.trickRoll * 0.3;
-    // high-speed buzz through the frame
-    const buzz = sm(26, 46, speed) * (1 - 0.5 * tuck) * (1 - this.airK);
-    py += Math.sin(x.time * 61) * 0.004 * buzz;
-
-    // A forward lean is a hinge at the hips with the back held flat (most of it turns the pelvis);
-    // sitting up is shared with the spine, which stacks up tall.
-    const hinge = torsoPitch < 0 ? 0.78 : 0.5;
+    hy += (MOTION.light * light - MOTION.settle * settle) * stay;
+    // high-speed buzz through the deck
+    hy += Math.sin(x.time * 61) * 0.004 * sm(26, 46, speed) * (1 - 0.5 * tuck) * stay;
+    // Roll, about the board's long axis: how far the body is rolled back from the deck's own lean.
+    // A skater leans with the deck (the hips a beat behind it); on a rail the share is over 1, the
+    // board tips with the balance and the rider goes past upright the other way to hold it.
+    const sep = mix(mix(BODY.sep[0], BODY.sep[1], fast), RAIL.counter, grind);
+    const hipRoll = mix((carve - hip * (1 - sep)) * stay, carve * 0.22, Math.max(slide, this.airK))
+      + whip * PHYS.whipRoll * 0.5 - 0.2 * wall + s.trickRoll * 0.3;
+    px -= Math.sin(hip) * RAIL.hipOut * grind;
+    // Fore and aft, about the axles' line: the rider stays more upright than the slope (and than
+    // the board in a manual), and leans back into the wind under the brakes.
+    const fore = -r.rotation.x * 0.4 * stay + 0.1 * brake;
+    const py = n.RiderRoot ? hy - n.RiderRoot.position.y : 0;
     if (n.RiderRoot) {
-      n.RiderRoot.position.x += px; n.RiderRoot.position.y += py; n.RiderRoot.position.z += pz;
+      n.RiderRoot.position.set(px, hy, pz);
       n.RiderRoot.rotateZ(hipRoll);
-      n.RiderRoot.rotateX(torsoPitch * hinge);
+      n.RiderRoot.rotateX(fore);
+      n.RiderRoot.rotateY(psi);
+      n.RiderRoot.rotateX(STANCE.up[0] - bend * 0.65);
     }
     if (n.Torso) {
-      // (the side bend first: it is a roll about the bike's own long axis, whatever the hinge)
-      n.Torso.rotateZ(torsoRoll);
-      n.Torso.rotateX(torsoPitch * (1 - hinge) + spine);
-      n.Torso.rotateY(torsoYaw);
+      n.Torso.rotateX(STANCE.up[1] - bend * 0.35);
       n.Torso.rotateOnAxis(SPINE_AXIS, twist);
     }
+    // ---- feet: the rig's pedal nodes are where the soles stand on the deck. They stay on a board
+    // turned under them (a shifty) and leave it for a shove-it.
+    const crank = n.CrankGroup;
+    const follow = s.trickFork * (1 - s.trickHands);
+    const place = (pedal: Object3D | undefined, fx: number, fy: number, fz: number, turn: number) => {
+      if (!pedal || !crank) return;
+      // (the ball of the foot from the sole's centre)
+      pedal.position.set(fx - SOLE_BACK * Math.sin(turn), fy, fz - SOLE_BACK * Math.cos(turn)).applyAxisAngle(Y_AXIS, follow).sub(crank.position);
+      pedal.quaternion.setFromAxisAngle(Y_AXIS, turn + follow);
+    };
+    // (in a kickflip or a shove-it both feet are pulled up clear of the board)
+    const soleY = BOARD.deckY - 0.01 + STANCE.clear * feetOff;
+    place(n.PedalLeft, 0, soleY, BOARD.footZ[0], mix(mix(STANCE.footF[0], STANCE.footF[1], aero), -0.1, push));
+    // the rear foot's stroke: down beside the board, back along the road, up and forward again
+    place(n.PedalRight, STANCE.pushX * push,
+      mix(soleY, -0.01 + STANCE.lift * Math.max(0, -Math.sin(phase)), push),
+      mix(BOARD.footZ[1], STANCE.stroke[0] - STANCE.stroke[1] * Math.cos(phase), push),
+      mix(mix(STANCE.footR[0], STANCE.footR[1], aero), -0.05, push));
     r.updateMatrixWorld(true);
-    // reach: hands stay on the grips. Where the stance would pull an arm past straight (hips off
-    // the back, the body upright over a leaned bike) the chest comes down at the hips until both
-    // reach, which is what a rider does.
-    let reachPitch = 0;
-    const onBars = s.trickHands < 0.5 && x.banner < 0.5 && x.bail <= 0;
-    if (onBars && n.RiderRoot && n.ForkGroup && n.UpperArmL && n.UpperArmR) {
-      const max = this.armLen * BODY.reach;
-      for (let it = 0; it < 4; it++) {
-        const over = Math.max(
-          n.UpperArmL.getWorldPosition(v1).distanceTo(n.ForkGroup.localToWorld(v2.copy(GRIP_IN_FORK_L))),
-          n.UpperArmR.getWorldPosition(v1).distanceTo(n.ForkGroup.localToWorld(v2.copy(GRIP_IN_FORK_R))),
-        ) - max;
-        if (over <= 0.001) break;
-        const step = Math.min(0.3, over * 2.6);
-        n.RiderRoot.rotateX(-step);
-        reachPitch -= step;
-        n.RiderRoot.updateMatrixWorld(true);
-      }
-    }
-    // the neck undoes most of the torso's pitch so the rider looks up the trail, not at the stem
-    if (n.Head) { n.Head.rotateX(0.06 - (torsoPitch + spine + reachPitch) * 0.85); n.Head.updateMatrixWorld(true); }
+    // the neck undoes most of the torso's pitch so the rider looks down the road, not at the deck
+    if (n.Head) { n.Head.rotateX(0.06 - (STANCE.up[0] + STANCE.up[1] - bend) * 0.85); n.Head.updateMatrixWorld(true); }
 
     // ---- head: eyes level and down the line. The head is turned toward where an upright rider
     // looking along the travel direction (and through the turn) would hold it, as far as a neck goes.
@@ -821,66 +790,53 @@ export class RiderView {
       // largest of the three is used: on the bike's own lean alone the neck let go for a moment
       // across the top and the head nodded over with the chest)
       const cornering = Math.max(Math.abs(lean), Math.abs(carve), Math.abs(hip));
-      const want = (0.5 + 0.3 * Math.max(wall, slide, grind, ground * sm(0.05, 0.3, cornering))) * (1 - sm(0.35, 1.1, rot)) * (1 - Math.min(1, x.bail * 4));
+      const want = (0.68 + 0.22 * Math.max(wall, slide, grind, ground * sm(0.05, 0.3, cornering))) * (1 - sm(0.35, 1.1, rot)) * (1 - Math.min(1, x.bail * 4));
       if (ang > 1e-4 && want > 0) this.setWorldQuat(n.Head, q5.slerp(q4, want * Math.min(1, NECK / ang)));
     }
 
-    // ---- legs to pedals. In a slide the inside foot comes off and skims the turf; in a tailwhip
-    // both feet are pulled up clear of the frame.
+    // ---- legs to the feet's places
     const bikeQ = n.BikeRoot ? n.BikeRoot.getWorldQuaternion(q6) : q6.copy(r.quaternion);
-    const kneeOut = 0.12 + 0.16 * tuck + 0.2 * wall + 0.1 * stand * go + 0.12 * curl + 0.08 * Math.max(brake, chute) + 0.1 * grind;
     for (const side of ['L', 'R'] as const) {
       const sg = side === 'L' ? -1 : 1;
       const pedal = side === 'L' ? n.PedalLeft : n.PedalRight;
       const thigh = n[`Thigh${side}`], shin = n[`Shin${side}`], boot = n[`Boot${side}`];
       if (!pedal || !thigh || !shin || !boot) continue;
-      const tgt = pedal.getWorldPosition(v7).add(v8.copy(ANKLE_FROM_SPINDLE).applyQuaternion(bikeQ));
-      // foot out: forward and to the inside, a hand above the ground (which the lean brings up to meet it)
-      const out = sg === inside ? sm(0.35, 0.8, slide) * (1 - this.airK) : 0;
-      const off = Math.max(out, s.trickFeet);
-      if (off > 0.001 && n.BikeRoot) {
-        if (out >= s.trickFeet) v8.set(sg * 0.42, 0.1 + 0.4 * Math.tan(Math.min(0.9, Math.abs(s.lean))), -0.3);
-        else v8.set(sg * 0.17, 0.62, 0.12);
-        tgt.lerp(n.BikeRoot.localToWorld(v8), off);
-      }
-      const sole = this.soles[side];
-      if (sole) {
-        // the sole plate rides the pedal; off the pedal it goes with the boot
-        if (off > 0.001) {
-          pedal.worldToLocal(sole.position.copy(tgt).sub(v8.copy(ANKLE_FROM_SPINDLE).applyQuaternion(bikeQ)));
-          pedal.getWorldQuaternion(q5).invert();
-          sole.quaternion.copy(q5.multiply(bikeQ));
-        }
-        sole.updateMatrixWorld(true);
-      }
-      const open = kneeOpen(sg);
-      const pole = thigh.getWorldPosition(v9).add(v8.set(sg * (kneeOut + 0.5 * out + open), 0.1, -1).applyQuaternion(bikeQ));
+      const footQ = pedal.getWorldQuaternion(q7);
+      const tgt = pedal.getWorldPosition(v7).add(v8.copy(ANKLE_FROM_SPINDLE).applyQuaternion(footQ));
+      // knees over the toes, the front one toward the nose and the rear one toward the tail (less
+      // in the tuck, and the pushing leg's knee stays ahead of it)
+      const splay = sg * 0.45 * (1 - 0.7 * aero) * (side === 'R' ? 1 - push : 1);
+      const pole = thigh.getWorldPosition(v9).add(v8.set(-Math.sin(psi), 0.15, -Math.cos(psi) + splay).applyQuaternion(bikeQ));
       this.twoBone(thigh, shin, () => boot.getWorldPosition(v10), tgt, pole);
-      // ankle: the boot stays flat on the pedal whatever the shin is doing (toe down when it is off)
-      q4.copy(bikeQ);
-      if (off > 0.001) q4.multiply(q5.setFromAxisAngle(X_AXIS, -0.45 * off));
-      this.setWorldQuat(boot, q4.multiply(this.bootRel[side]));
+      // ankle: the boot stays flat on its sole whatever the shin is doing
+      this.setWorldQuat(boot, q4.copy(footQ).multiply(this.bootRel[side]));
     }
 
-    // ---- arms to grips (wide for the banner, off the bars while they spin)
-    const elbowBase = 0.3 + 0.55 * tuck + 0.5 * wall + 0.3 * slide + 0.3 * sprint + 0.25 * Math.max(0, sq) + 0.22 * stand * go * (1 - brake) - 0.12 * stand * (1 - go) + 0.2 * grind;
+    // ---- arms: free. Easy at the sides, out for balance at speed and in the air, wide into the
+    // wind under the brakes, swinging against the pushing leg, hands behind the back in the tuck.
+    // (the shoulders' own forward and right in the bike's frame: forward = (shx, 0, shz), right = (-shz, 0, shx))
+    const shx = -Math.sin(psi + twist), shz = -Math.cos(psi + twist);
     last.handGap = 0;
     for (const side of ['L', 'R'] as const) {
       const sg = side === 'L' ? -1 : 1;
       const up = n[`UpperArm${side}`], fa = n[`Forearm${side}`];
-      if (!up || !fa || !n.ForkGroup) continue;
-      const gripLocal = side === 'L' ? GRIP_IN_FORK_L : GRIP_IN_FORK_R;
+      if (!up || !fa) continue;
       const effLocal = side === 'L' ? GRIP_IN_FOREARM_L : GRIP_IN_FOREARM_R;
-      const tgt = n.ForkGroup.localToWorld(v7.copy(gripLocal));
-      if (s.trickHands > 0.01 && n.Torso) tgt.lerp(n.Torso.localToWorld(v8.set(sg * 0.3, 0.02, -0.42)), s.trickHands);
+      // the hand from the shoulder: out to the side, up, forward
+      const h = v11.set(0.22 + 0.14 * go, -0.52 + 0.16 * go, 0.1);
+      h.lerp(v8.set(0.5, -0.14, 0.14), Math.max(air, grind, wall));
+      h.lerp(v8.set(0.5, -0.3, 0.1), slide);
+      h.lerp(v8.set(0.56, -0.13, 0.1), brake);
+      h.lerp(v8.set(0.2, -0.5, 0.1 - sg * 0.2 * Math.cos(phase)), push);
+      const tgt = up.getWorldPosition(v7).add(v8.set(-shz * sg * h.x + shx * h.z, h.y, shx * sg * h.x + shz * h.z).applyQuaternion(bikeQ));
+      if (aero > 0.01 && n.Pelvis) tgt.lerp(n.Pelvis.getWorldPosition(v12).add(v8.set(-shz * sg * 0.06 - shx * 0.1, 0.13, shx * sg * 0.06 - shz * 0.1).applyQuaternion(bikeQ)), aero);
       if (x.banner > 0.01 && n.Torso) tgt.lerp(n.Torso.localToWorld(v8.set(sg * 0.75, 0.25, 0.15)), x.banner);
-      // the outside elbow lifts and the inside arm pushes the bike down into the turn
-      const elbow = Math.max(0.1, Math.min(1.2, elbowBase + elbowOpen(sg)));
-      const pole = up.getWorldPosition(v9).add(v8.set(sg * (0.5 + 0.7 * elbow), -0.45 + 0.5 * elbow, 0.5 - 0.15 * elbow).applyQuaternion(bikeQ));
+      // elbows back and out; out and up with the hands behind the back
+      const pole = up.getWorldPosition(v9).add(v8.set(-shz * sg * 0.6 - shx * 0.6, -0.25, shx * sg * 0.6 - shz * 0.6)
+        .lerp(v12.set(-shz * sg * 0.9 - shx * 0.3, 0.3, shx * sg * 0.9 - shz * 0.3), aero).applyQuaternion(bikeQ));
       const stretch = up.getWorldPosition(v10).distanceTo(tgt) / this.armLen;
       if (side === 'L') last.armL = stretch; else last.armR = stretch;
       this.twoBone(up, fa, () => fa.localToWorld(v10.copy(effLocal)), tgt, pole);
-      last.handGap = Math.max(last.handGap, fa.localToWorld(v10.copy(effLocal)).distanceTo(n.ForkGroup.localToWorld(v7.copy(gripLocal))));
     }
     r.updateMatrixWorld(true);
     // what was drawn (verification reads this): rolls in world, + = top to the right of travel

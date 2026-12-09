@@ -26,7 +26,7 @@ export const emptyInput = (): InputFrame => ({
 export type Mode = 'ground' | 'air' | 'grind' | 'wall' | 'bail';
 
 export type TrickName =
-  | 'Barspin' | 'Tailwhip' | 'Tabletop' | 'X-up' | '360' | '720' | '1080' | 'Backflip' | 'Frontflip'
+  | 'Shove-it' | 'Kickflip' | 'Method' | 'Shifty' | '360' | '720' | '1080' | 'Backflip' | 'Frontflip'
   | 'Double Backflip' | 'Double Frontflip' | 'Banner' | 'Manual';
 
 export interface TrickState {

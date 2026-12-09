@@ -536,7 +536,7 @@ export class Game {
       this.promptT += dt;
       const pedalHint = !this.usedPedal && this.s.speed < 3 && this.promptT > 1.2;
       const heavyHint = this.usedPedal && !this.usedHeavy && this.promptT > 6 && this.promptT < 16 && this.mode !== 'endless';
-      this.hud.setPrompt(pedalHint ? 'hold w to pedal' : heavyHint ? 'hold shift' : null);
+      this.hud.setPrompt(pedalHint ? 'hold w to push' : heavyHint ? 'hold shift' : null);
     }
 
     const alpha = this.frozen ? 1 : Math.min(1, this.acc / DT);

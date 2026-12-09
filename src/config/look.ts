@@ -453,8 +453,8 @@ export const MEADOW = {
    * the flattened corridor, and how far out the grass beside it is shouldered aside as the bike passes.
    */
   trailRecover: 2.9,
-  trailCore: 0.148,
-  trailShoulder: 0.46,
+  trailCore: 0.25,
+  trailShoulder: 0.6,
   /** Ragged edge of the furrow (m): how far a blade's own reading of the trail wanders. */
   trailRag: 0.17,
   /** Wildflowers: soft warm cream, and pale buttercup. */

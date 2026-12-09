@@ -3,7 +3,7 @@
 //  - rotations (F + a direction): spins and flips that are flown, with a spin-up, a rate and an
 //    in-air correction that squares the last of the turn up; each press commits one whole turn and
 //    holding on rolls into the next (360 -> 720 -> 1080, backflip -> double);
-//  - the trick in hand (E + a direction: barspin, tailwhip, tabletop, X-up) or the Banner (F alone).
+//  - the trick in hand (E + a direction: shove-it, kickflip, method, shifty; the sim still calls them by the bike's fork / frame / roll channels) or the Banner (F alone).
 // Nothing is banked until the wheels are down.
 import { TRICK, SCORE, FLOW } from '../config/tuning';
 import type { EventBus } from '../core/events';
@@ -13,7 +13,7 @@ import { addFlow, lineAction, lineTick } from './flow';
 const TAU = Math.PI * 2;
 
 const BASE: Record<TrickName, number> = {
-  Barspin: SCORE.barspin, Tailwhip: SCORE.tailwhip, Tabletop: SCORE.tabletop, 'X-up': SCORE.xup,
+  'Shove-it': SCORE.barspin, Kickflip: SCORE.tailwhip, Method: SCORE.tabletop, Shifty: SCORE.xup,
   '360': SCORE.spin360, '720': SCORE.spin720, '1080': SCORE.spin1080,
   Backflip: SCORE.backflip, Frontflip: SCORE.frontflip,
   'Double Backflip': SCORE.doubleFlip, 'Double Frontflip': SCORE.doubleFlip * 1.15,
@@ -65,10 +65,10 @@ export function trickInput(s: RiderState, inp: InputFrame) {
   if (k.name && k.name !== 'Banner') return;
   if (k.name === 'Banner') k.name = null;
   k.queued = 0;
-  if (lr) start(s, 'Barspin', TRICK.barspin, lr);
-  else if (ud < 0) start(s, 'Tailwhip', TRICK.tailwhip, 1);
-  else if (ud > 0) start(s, 'Tabletop', 0, 1);
-  else start(s, 'X-up', 0, 1);
+  if (lr) start(s, 'Shove-it', TRICK.barspin, lr);
+  else if (ud < 0) start(s, 'Kickflip', TRICK.tailwhip, 1);
+  else if (ud > 0) start(s, 'Method', 0, 1);
+  else start(s, 'Shifty', 0, 1);
 }
 
 function award(s: RiderState, name: TrickName, value: number) {
@@ -118,10 +118,10 @@ export function updateTrick(s: RiderState, inp: InputFrame, dt: number, ev: Even
     k.t += dt;
     const p = k.dur > 0 ? Math.min(1, k.t / k.dur) : 1;
     switch (k.name) {
-      case 'Barspin': k.fork = ease(p) * TAU * k.dir; hands = p > 0.05 && p < 0.86 ? 1 : 0; break;
-      case 'Tailwhip': k.frame = ease(p) * TAU; feet = p > 0.03 && p < 0.88 ? 1 : 0; break;
-      case 'Tabletop': k.roll += ((inp.trick ? 1.3 : 0) - k.roll) * Math.min(1, dt * 11); break;
-      case 'X-up': k.fork += ((inp.trick ? TRICK.xup : 0) - k.fork) * Math.min(1, dt * 13); break;
+      case 'Shove-it': k.fork = ease(p) * TAU * k.dir; hands = p > 0.05 && p < 0.86 ? 1 : 0; break;
+      case 'Kickflip': k.frame = ease(p) * TAU; feet = p > 0.03 && p < 0.88 ? 1 : 0; break;
+      case 'Method': k.roll += ((inp.trick ? 1.3 : 0) - k.roll) * Math.min(1, dt * 11); break;
+      case 'Shifty': k.fork += ((inp.trick ? TRICK.xup : 0) - k.fork) * Math.min(1, dt * 13); break;
       case 'Banner': k.arms += ((inp.style ? 1 : 0) - k.arms) * Math.min(1, dt * 8); break;
     }
     const hold = k.dur === 0;
@@ -133,7 +133,7 @@ export function updateTrick(s: RiderState, inp: InputFrame, dt: number, ev: Even
   }
   // body english: hands leave the bars as they spin, feet leave the pedals as the frame whips, and
   // the rider curls in to turn a flip faster
-  const curl = flipping ? 1 : spinning ? 0.45 : k.name === 'Tabletop' ? 0.35 : 0;
+  const curl = flipping ? 1 : spinning ? 0.45 : k.name === 'Method' ? 0.35 : 0;
   k.hands += (hands - k.hands) * Math.min(1, dt * 26);
   k.feet += (feet - k.feet) * Math.min(1, dt * 22);
   k.curl += (curl - k.curl) * Math.min(1, dt * 12);
@@ -143,12 +143,12 @@ function finish(s: RiderState) {
   const k = s.trick;
   const name = k.name!;
   let value = BASE[name];
-  if (name === 'Tabletop') value += SCORE.tabletopPerS * k.t;
+  if (name === 'Method') value += SCORE.tabletopPerS * k.t;
   if (name === 'Banner') value += SCORE.bannerPerS * k.t;
   award(s, name, value);
   k.name = null;
   k.frame = 0;
-  if (name === 'Barspin') k.fork = 0;
+  if (name === 'Shove-it') k.fork = 0;
 }
 
 /** Drop everything in hand without banking it (bail, respawn). */
